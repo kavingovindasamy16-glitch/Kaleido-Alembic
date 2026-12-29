@@ -12,6 +12,7 @@ const flaskMsgEl = document.getElementById("flask-message");
 const paletteEl = document.getElementById("essence-palette");
 const btnAxisCCW = document.getElementById("btn-axis-ccw");
 const btnAxisCW = document.getElementById("btn-axis-cw");
+const btnPauseAxis = document.getElementById("btn-pause-axis");
 const btnHint = document.getElementById("btn-hint");
 const btnReset = document.getElementById("btn-reset");
 const btnNext = document.getElementById("btn-next");
@@ -85,6 +86,8 @@ const state = {
   failed: false,
   failReason: "",
   chargeConflicts: 0,
+  pauseAxisCharges: 3,
+  axisPausedUntil: 0,
   timeRemaining: 90,
   pulsePhase: 0,
   conflictWarning: null, // { flask, ring, message, until }
@@ -112,6 +115,8 @@ function initLevel(level) {
   state.failed = false;
   state.failReason = "";
   state.chargeConflicts = 0;
+  state.pauseAxisCharges = 3;
+  state.axisPausedUntil = 0;
   state.timeRemaining = Math.max(45, 95 - (level - 1) * 10);
   state.pulsePhase = 0;
   state.showHint = false;
@@ -193,8 +198,25 @@ function isAxisAligned(flask) {
 
 function rotateAxis(flaskIdx, delta) {
   if (state.solved || state.failed) return;
-  state.flasks[flaskIdx].axisAngle += delta;
+  const flask = state.flasks[flaskIdx];
+  const prevDist = Math.abs(((flask.axisAngle + Math.PI) % (Math.PI * 2)) - Math.PI);
+  flask.axisAngle += delta;
+  const newDist = Math.abs(((flask.axisAngle + Math.PI) % (Math.PI * 2)) - Math.PI);
+
+  // Incorrect adjustment (moving away from alignment) increases flask temperature
+  if (newDist > prevDist + 0.01) {
+    flask.temperature = Math.min(100, flask.temperature + 8);
+    if (flask.temperature >= 100) state.failed = true;
+  }
   state.moves += 1;
+  updateHUD();
+}
+
+function triggerPauseAxis() {
+  if (state.solved || state.failed || state.pauseAxisCharges <= 0) return;
+  if (state.time < state.axisPausedUntil) return;
+  state.pauseAxisCharges -= 1;
+  state.axisPausedUntil = state.time + 5.0; // Pause auto-rotation for 5 seconds
   updateHUD();
 }
 
@@ -215,6 +237,11 @@ function updateHUD() {
   timerEl.style.color = state.timeRemaining <= 15 ? "#ff6b6b" : "#f5efe6";
   scoreEl.textContent = state.score;
   movesEl.textContent = state.moves;
+  const isPaused = state.time < state.axisPausedUntil;
+  btnPauseAxis.textContent = isPaused
+    ? `Paused (${Math.ceil(state.axisPausedUntil - state.time)}s)`
+    : `Pause Axis (${state.pauseAxisCharges})`;
+  btnPauseAxis.disabled = state.pauseAxisCharges <= 0 && !isPaused;
 
   const allReady = state.flasks.every((f) => f.purity === 100 && f.condensation >= 100 && isAxisAligned(f));
 
@@ -590,6 +617,10 @@ window.addEventListener("keydown", (e) => {
     case "C":
       rotateAxis(state.activeFlask, 0.15);
       break;
+    case "p":
+    case "P":
+      triggerPauseAxis();
+      break;
     case "ArrowUp":
     case "w":
     case "W":
@@ -632,6 +663,7 @@ window.addEventListener("keydown", (e) => {
 
 btnAxisCCW.addEventListener("click", () => rotateAxis(state.activeFlask, -0.15));
 btnAxisCW.addEventListener("click", () => rotateAxis(state.activeFlask, 0.15));
+btnPauseAxis.addEventListener("click", triggerPauseAxis);
 btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));
@@ -653,13 +685,21 @@ function loop() {
     }
 
     state.flasks.forEach((flask, fIdx) => {
+      // Automatic rotation of symmetry axes unless paused
+      if (state.time >= state.axisPausedUntil) {
+        const autoSpeed = (0.004 + (state.level - 1) * 0.0015) * (fIdx % 2 === 0 ? 1 : -1);
+        flask.axisAngle += autoSpeed;
+      }
+
       flask.temperature = Math.max(20, flask.temperature - 0.04);
       const normAngle = ((state.pulsePhase + fIdx * Math.PI) % (Math.PI * 2)) - Math.PI;
       const inSafeWindow = normAngle >= -Math.PI * 0.75 && normAngle <= -Math.PI * 0.25;
+      const aligned = isAxisAligned(flask);
 
       if (flask.purity >= 50) {
         const baseRate = flask.purity === 100 ? 0.5 : (flask.purity / 100) * 0.14;
-        flask.condensation = Math.min(100, flask.condensation + (inSafeWindow ? baseRate * 1.6 : baseRate * 0.7));
+        const axisMultiplier = aligned ? 1.8 : 0.6;
+        flask.condensation = Math.min(100, flask.condensation + baseRate * axisMultiplier * (inSafeWindow ? 1.5 : 0.8));
       }
     });
     updateHUD();
