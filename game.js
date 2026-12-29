@@ -2,9 +2,8 @@ const canvas = document.getElementById("kaleido-canvas");
 const ctx = canvas.getContext("2d");
 
 const levelEl = document.getElementById("level-value");
-const purityEl = document.getElementById("purity-value");
-const condensationEl = document.getElementById("condensation-value");
-const tempEl = document.getElementById("temp-value");
+const flaskAEl = document.getElementById("flask-a-value");
+const flaskBEl = document.getElementById("flask-b-value");
 const scoreEl = document.getElementById("score-value");
 const movesEl = document.getElementById("moves-value");
 const flaskMsgEl = document.getElementById("flask-message");
@@ -20,18 +19,46 @@ const resultScoreValue = document.getElementById("result-score-value");
 const btnOverlayRestart = document.getElementById("btn-overlay-restart");
 const btnOverlayNext = document.getElementById("btn-overlay-next");
 
-const SHADES = 6; // Six symmetry shades (60 deg each)
-const RINGS = 3;  // Inner, middle, outer stained-glass rings
-const SECTOR_ANGLE = (Math.PI * 2) / SHADES;
+const SHADES_PER_FLASK = 10; // 10 symmetry shades per flask = 20 symmetry shades total
+const RINGS = 2;             // Inner & outer rail rings per flask
+const SECTOR_ANGLE = (Math.PI * 2) / SHADES_PER_FLASK;
 
 const ESSENCES = [
-  { id: 0, name: "Ruby", color: "#e63946", glow: "rgba(230, 57, 70, 0.55)" },
-  { id: 1, name: "Amber", color: "#f4a261", glow: "rgba(244, 162, 97, 0.55)" },
-  { id: 2, name: "Emerald", color: "#2a9d8f", glow: "rgba(42, 157, 143, 0.55)" },
-  { id: 3, name: "Sapphire", color: "#3a86ff", glow: "rgba(58, 134, 255, 0.55)" },
-  { id: 4, name: "Amethyst", color: "#9b5de5", glow: "rgba(155, 93, 229, 0.55)" },
-  { id: 5, name: "Citrine", color: "#ffd166", glow: "rgba(255, 209, 102, 0.55)" }
+  { id: 0, name: "Ruby", color: "#e63946" },
+  { id: 1, name: "Amber", color: "#f4a261" },
+  { id: 2, name: "Emerald", color: "#2a9d8f" },
+  { id: 3, name: "Sapphire", color: "#3a86ff" },
+  { id: 4, name: "Amethyst", color: "#9b5de5" },
+  { id: 5, name: "Citrine", color: "#ffd166" }
 ];
+
+const FLASK_RADIUS = 48;
+const RING_BOUNDS = [
+  { inner: 60, outer: 112 },
+  { inner: 116, outer: 168 }
+];
+
+function createFlask(name, cx, cy, railColor) {
+  return {
+    name,
+    cx,
+    cy,
+    railColor,
+    board: [],
+    targetRingColors: [],
+    ringAngles: [0, 0],
+    targetRingAngles: [0, 0],
+    purity: 0,
+    condensation: 0,
+    temperature: 25,
+    bubbles: Array.from({ length: 10 }, () => ({
+      x: (Math.random() - 0.5) * 24,
+      y: Math.random() * 32,
+      r: 1.5 + Math.random() * 2.5,
+      speed: 0.25 + Math.random() * 0.45
+    }))
+  };
+}
 
 const state = {
   level: 1,
@@ -39,37 +66,18 @@ const state = {
   score: 0,
   moves: 0,
   selectedEssence: 0,
-  board: [],
-  targetRingColors: [],
-  ringAngles: [0, 0, 0],
-  targetRingAngles: [0, 0, 0],
-  cursor: { ring: 0, shade: 0 }, // Keyboard & hover placement indicator
-  drag: { active: false, ring: -1, startAngle: 0, moved: false },
-  placementPulse: 0,
-  lastPlaced: null, // { ring, shade, time }
+  activeFlask: 0, // 0 = Solar Flask A, 1 = Lunar Flask B
+  cursor: { ring: 0, shade: 0 },
+  drag: { active: false, flask: -1, ring: -1, startAngle: 0, moved: false },
+  flasks: [
+    createFlask("Solar Elixir", 235, 360, "#e8c170"),
+    createFlask("Lunar Elixir", 665, 360, "#45d1c6")
+  ],
   showHint: false,
   solved: false,
   failed: false,
-  elixirPurity: 0,
-  condensation: 0,
-  temperature: 25,
-  time: 0,
-  bubbles: Array.from({ length: 14 }, () => ({
-    x: (Math.random() - 0.5) * 34,
-    y: Math.random() * 44,
-    r: 1.5 + Math.random() * 3.2,
-    speed: 0.25 + Math.random() * 0.45
-  }))
+  time: 0
 };
-
-const CX = canvas.width / 2;
-const CY = canvas.height / 2;
-const FLASK_RADIUS = 72;
-const RING_BOUNDS = [
-  { inner: 86, outer: 152 },
-  { inner: 156, outer: 224 },
-  { inner: 228, outer: 296 }
-];
 
 function buildPaletteUI() {
   paletteEl.innerHTML = "";
@@ -90,187 +98,191 @@ function initLevel(level) {
   state.moves = 0;
   state.solved = false;
   state.failed = false;
-  state.elixirPurity = 0;
-  state.condensation = 0;
-  state.temperature = 25;
-  state.ringAngles = [0, 0, 0];
-  state.targetRingAngles = [0, 0, 0];
-  state.lastPlaced = null;
+  state.showHint = false;
   btnNext.disabled = true;
   resultOverlay.classList.add("hidden");
   resultCard.classList.remove("lose");
 
-  state.targetRingColors = Array.from({ length: RINGS }, (_, r) => (level + r * 2) % ESSENCES.length);
+  state.flasks.forEach((flask, fIdx) => {
+    flask.purity = 0;
+    flask.condensation = 0;
+    flask.temperature = 25;
+    flask.ringAngles = [0, 0];
+    flask.targetRingAngles = [0, 0];
 
-  state.board = Array.from({ length: RINGS }, (_, r) =>
-    Array.from({ length: SHADES }, (_, s) => {
-      const target = state.targetRingColors[r];
-      const shouldScramble = (r + s + level) % 2 === 0 || s === (level % SHADES);
-      return shouldScramble ? (target + 1 + ((r + s) % (ESSENCES.length - 1))) % ESSENCES.length : target;
-    })
-  );
+    // Two different elixir targets for Flask A and Flask B
+    flask.targetRingColors = Array.from({ length: RINGS }, (_, r) => (level + fIdx * 3 + r * 2) % ESSENCES.length);
+
+    flask.board = Array.from({ length: RINGS }, (_, r) =>
+      Array.from({ length: SHADES_PER_FLASK }, (_, s) => {
+        const target = flask.targetRingColors[r];
+        const scramble = (r + s + level + fIdx) % 3 === 0 || s === (level % SHADES_PER_FLASK);
+        return scramble ? (target + 1 + ((r + s) % (ESSENCES.length - 1))) % ESSENCES.length : target;
+      })
+    );
+  });
 
   updateHUD();
+}
+
+function computeFlaskPurity(flask) {
+  let matched = 0;
+  const total = RINGS * SHADES_PER_FLASK;
+  for (let r = 0; r < RINGS; r++) {
+    const target = flask.targetRingColors[r];
+    for (let s = 0; s < SHADES_PER_FLASK; s++) {
+      if (flask.board[r][s] === target) matched++;
+    }
+  }
+  return Math.round((matched / total) * 100);
 }
 
 function showResultScreen(won, levelBonus = 0) {
   resultOverlay.classList.remove("hidden");
   if (won) {
     resultCard.classList.remove("lose");
-    resultTitle.textContent = "Pure Elixir Produced!";
-    resultDesc.textContent = `Level ${state.level} harmonized in ${state.moves} moves. Level ${state.level + 1} is now unlocked! (+${levelBonus} pts)`;
+    resultTitle.textContent = "Dual Elixirs Produced!";
+    resultDesc.textContent = `Both Solar & Lunar Elixirs condensed in ${state.moves} moves! (+${levelBonus} pts)`;
     resultScoreValue.textContent = state.score;
     btnOverlayNext.style.display = "inline-block";
     btnOverlayNext.textContent = `Play Level ${state.level + 1}`;
   } else {
     resultCard.classList.add("lose");
     resultTitle.textContent = "Flask Overheated!";
-    resultDesc.textContent = "Too many rapid placements pushed the temperature to 100%.";
+    resultDesc.textContent = "One of the alchemy flasks reached 100% temperature.";
     resultScoreValue.textContent = state.score;
     btnOverlayNext.style.display = "none";
   }
 }
 
-function computeSymmetry() {
-  let matched = 0;
-  const total = RINGS * SHADES;
-  for (let r = 0; r < RINGS; r++) {
-    const target = state.targetRingColors[r];
-    for (let s = 0; s < SHADES; s++) {
-      if (state.board[r][s] === target) matched++;
-    }
-  }
-  return Math.round((matched / total) * 100);
-}
-
 function updateHUD() {
-  const sym = computeSymmetry();
-  state.elixirPurity = sym;
+  const [fA, fB] = state.flasks;
+  fA.purity = computeFlaskPurity(fA);
+  fB.purity = computeFlaskPurity(fB);
+
   levelEl.textContent = state.level;
-  purityEl.textContent = `${Math.round(state.elixirPurity)}%`;
-  condensationEl.textContent = `${Math.round(state.condensation)}%`;
-  tempEl.textContent = `${Math.round(state.temperature)}%`;
-  tempEl.style.color = state.temperature >= 80 ? "#ff6b6b" : state.temperature >= 55 ? "#ffd166" : "#f5efe6";
+  flaskAEl.textContent = `${Math.round(fA.condensation)}% | ${Math.round(fA.temperature)}°`;
+  flaskBEl.textContent = `${Math.round(fB.condensation)}% | ${Math.round(fB.temperature)}°`;
+  flaskAEl.style.color = fA.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
+  flaskBEl.style.color = fB.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   scoreEl.textContent = state.score;
   movesEl.textContent = state.moves;
 
   if (state.failed) {
     btnNext.disabled = true;
-    flaskMsgEl.textContent = "OVERHEATED! The alchemy flask shattered from excess heat. Click Reset to try again.";
+    flaskMsgEl.textContent = "OVERHEATED! A flask shattered from excess heat. Click Reset to retry.";
     showResultScreen(false);
-  } else if (sym === 100 && state.condensation >= 100 && !state.solved) {
+  } else if (fA.purity === 100 && fA.condensation >= 100 && fB.purity === 100 && fB.condensation >= 100 && !state.solved) {
     state.solved = true;
     state.unlockedLevel = Math.max(state.unlockedLevel, state.level + 1);
-    const levelBonus = Math.max(100, 500 - state.moves * 15 + Math.round(100 - state.temperature) * 2);
-    state.score += levelBonus;
+    const bonus = Math.max(150, 700 - state.moves * 12);
+    state.score += bonus;
     scoreEl.textContent = state.score;
     btnNext.disabled = false;
-    flaskMsgEl.textContent = "Transmutation complete! 100% Elixir Purity and Condensation achieved.";
-    showResultScreen(true, levelBonus);
-  } else if (sym === 100) {
-    flaskMsgEl.textContent = `Symmetry locked! Condensing pure elixir (${Math.round(state.condensation)}%)...`;
+    flaskMsgEl.textContent = "Dual Transmutation complete! Both Solar & Lunar Elixirs are pure.";
+    showResultScreen(true, bonus);
   } else {
-    flaskMsgEl.textContent = `Purity at ${sym}%. Harmonize all 6 shades while keeping Flask Temp below 100%.`;
+    flaskMsgEl.textContent = `Solar: ${fA.purity}% Purity · Lunar: ${fB.purity}% Purity. Harmonize all 20 shades!`;
   }
 }
 
-function rotateRing(ringIndex, dir) {
-  if (state.solved || ringIndex < 0 || ringIndex >= RINGS) return;
-  const row = state.board[ringIndex];
-  if (dir > 0) {
-    row.unshift(row.pop());
-  } else {
-    row.push(row.shift());
-  }
-  state.targetRingAngles[ringIndex] += dir * SECTOR_ANGLE;
+function rotateRing(flaskIdx, ringIdx, dir) {
+  if (state.solved || state.failed) return;
+  const flask = state.flasks[flaskIdx];
+  const row = flask.board[ringIdx];
+  if (dir > 0) row.unshift(row.pop());
+  else row.push(row.shift());
+  flask.targetRingAngles[ringIdx] += dir * SECTOR_ANGLE;
   state.moves += 1;
   updateHUD();
 }
 
-function placeShade(ringIndex, shadeIndex) {
-  if (state.solved || state.failed || ringIndex < 0 || ringIndex >= RINGS) return;
-  state.board[ringIndex][shadeIndex] = state.selectedEssence;
-  state.lastPlaced = { ring: ringIndex, shade: shadeIndex, time: state.time };
+function placeShade(flaskIdx, ringIdx, shadeIdx) {
+  if (state.solved || state.failed) return;
+  const flask = state.flasks[flaskIdx];
+  flask.board[ringIdx][shadeIdx] = state.selectedEssence;
   state.moves += 1;
-
-  // Placement increases flask temperature; overheat at 100% causes failure
-  state.temperature = Math.min(100, state.temperature + 9);
-  if (state.temperature >= 100) {
-    state.failed = true;
-  }
+  flask.temperature = Math.min(100, flask.temperature + 10);
+  if (flask.temperature >= 100) state.failed = true;
   updateHUD();
 }
 
 function getCanvasCoords(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
   return {
-    x: (clientX - rect.left) * scaleX - CX,
-    y: (clientY - rect.top) * scaleY - CY
+    x: (clientX - rect.left) * (canvas.width / rect.width),
+    y: (clientY - rect.top) * (canvas.height / rect.height)
   };
 }
 
-function hitTest(x, y) {
-  const dist = Math.hypot(x, y);
-  const ring = RING_BOUNDS.findIndex((b) => dist >= b.inner && dist <= b.outer);
-  if (ring === -1) return null;
-
-  let angle = Math.atan2(y, x) + Math.PI / 2;
-  if (angle < 0) angle += Math.PI * 2;
-  const shade = Math.floor(angle / SECTOR_ANGLE) % SHADES;
-  return { ring, shade, angle };
+function hitTest(px, py) {
+  for (let f = 0; f < state.flasks.length; f++) {
+    const flask = state.flasks[f];
+    const dx = px - flask.cx;
+    const dy = py - flask.cy;
+    const dist = Math.hypot(dx, dy);
+    const ring = RING_BOUNDS.findIndex((b) => dist >= b.inner && dist <= b.outer);
+    if (ring !== -1) {
+      let angle = Math.atan2(dy, dx) + Math.PI / 2;
+      if (angle < 0) angle += Math.PI * 2;
+      const shade = Math.floor(angle / SECTOR_ANGLE) % SHADES_PER_FLASK;
+      return { flask: f, ring, shade, angle };
+    }
+  }
+  return null;
 }
 
-function drawRoseWindowBackground() {
-  const bgGrad = ctx.createRadialGradient(CX, CY, 40, CX, CY, 420);
-  bgGrad.addColorStop(0, "#241942");
-  bgGrad.addColorStop(0.6, "#130d26");
-  bgGrad.addColorStop(1, "#07050f");
-  ctx.fillStyle = bgGrad;
+function drawBackground() {
+  const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+  grad.addColorStop(0, "#120c24");
+  grad.addColorStop(0.5, "#1d1438");
+  grad.addColorStop(1, "#0b0816");
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const petalCount = 12;
-  for (let i = 0; i < petalCount; i++) {
-    const a0 = (i * Math.PI * 2) / petalCount - Math.PI / 2;
-    const a1 = ((i + 1) * Math.PI * 2) / petalCount - Math.PI / 2;
-    const hue = (i * 30 + state.time * 8) % 360;
-
+  // Separate rail network conduits connecting each flask
+  state.flasks.forEach((flask) => {
+    ctx.save();
+    ctx.strokeStyle = flask.railColor;
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(CX, CY, 345, a0, a1);
-    ctx.arc(CX, CY, 304, a1, a0, true);
-    ctx.closePath();
-    ctx.fillStyle = `hsla(${hue}, 70%, 42%, 0.28)`;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "rgba(232, 193, 112, 0.35)";
+    ctx.arc(flask.cx, flask.cy, 184, 0, Math.PI * 2);
     ctx.stroke();
-  }
-
-  ctx.beginPath();
-  ctx.arc(CX, CY, 348, 0, Math.PI * 2);
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = "rgba(232, 193, 112, 0.45)";
-  ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(flask.cx, 40);
+    ctx.lineTo(flask.cx, flask.cy - 184);
+    ctx.moveTo(flask.cx, flask.cy + 184);
+    ctx.lineTo(flask.cx, canvas.height - 40);
+    ctx.stroke();
+    ctx.restore();
+  });
 }
 
-function drawPuzzleBoard() {
-  for (let r = 0; r < RINGS; r++) {
-    // Smoothly ease visual ring angle toward target
-    state.ringAngles[r] += (state.targetRingAngles[r] - state.ringAngles[r]) * 0.18;
-    const { inner, outer } = RING_BOUNDS[r];
-    const offset = state.ringAngles[r] - state.targetRingAngles[r];
+function drawFlaskNetwork(flask, fIdx) {
+  const { cx, cy, railColor } = flask;
 
-    for (let s = 0; s < SHADES; s++) {
+  // Title & target elixir label
+  ctx.fillStyle = railColor;
+  ctx.font = "bold 16px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`${flask.name} (${flask.purity}%)`, cx, cy - 205);
+
+  for (let r = 0; r < RINGS; r++) {
+    flask.ringAngles[r] += (flask.targetRingAngles[r] - flask.ringAngles[r]) * 0.18;
+    const { inner, outer } = RING_BOUNDS[r];
+    const offset = flask.ringAngles[r] - flask.targetRingAngles[r];
+
+    for (let s = 0; s < SHADES_PER_FLASK; s++) {
       const a0 = s * SECTOR_ANGLE - Math.PI / 2 + offset;
       const a1 = (s + 1) * SECTOR_ANGLE - Math.PI / 2 + offset;
-      const ess = ESSENCES[state.board[r][s]];
-      const isMatch = state.board[r][s] === state.targetRingColors[r];
-      const isCursor = state.cursor.ring === r && state.cursor.shade === s;
+      const ess = ESSENCES[flask.board[r][s]];
+      const isMatch = flask.board[r][s] === flask.targetRingColors[r];
+      const isCursor = state.activeFlask === fIdx && state.cursor.ring === r && state.cursor.shade === s;
 
       ctx.beginPath();
-      ctx.arc(CX, CY, outer, a0, a1);
-      ctx.arc(CX, CY, inner, a1, a0, true);
+      ctx.arc(cx, cy, outer, a0, a1);
+      ctx.arc(cx, cy, inner, a1, a0, true);
       ctx.closePath();
 
       ctx.fillStyle = ess.color;
@@ -278,144 +290,120 @@ function drawPuzzleBoard() {
       ctx.fill();
       ctx.globalAlpha = 1;
 
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#161124";
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#140f24";
       ctx.stroke();
 
-      // Visual placement indication: subtle golden dot on matched symmetrical shades
       if (isMatch) {
         const midA = (a0 + a1) / 2;
         const midR = (inner + outer) / 2;
         ctx.beginPath();
-        ctx.arc(CX + Math.cos(midA) * midR, CY + Math.sin(midA) * midR, 4, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+        ctx.arc(cx + Math.cos(midA) * midR, cy + Math.sin(midA) * midR, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
         ctx.fill();
       }
 
-      // Visual placement indication: active cursor / hover highlight
-      if (isCursor && !state.solved) {
+      if (isCursor && !state.solved && !state.failed) {
         const pulse = 0.65 + 0.35 * Math.sin(state.time * 6);
         ctx.save();
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 3;
         ctx.strokeStyle = `rgba(255, 240, 170, ${pulse})`;
-        ctx.stroke();
-
-        // Preview dot of active essence
-        const midA = (a0 + a1) / 2;
-        const midR = (inner + outer) / 2;
-        ctx.beginPath();
-        ctx.arc(CX + Math.cos(midA) * midR, CY + Math.sin(midA) * midR, 9, 0, Math.PI * 2);
-        ctx.fillStyle = ESSENCES[state.selectedEssence].color;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = "#ffffff";
         ctx.stroke();
         ctx.restore();
       }
 
-      // Hint highlight for mismatched sectors
       if (state.showHint && !isMatch) {
         ctx.save();
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2;
         ctx.strokeStyle = "#ffffff";
-        ctx.setLineDash([5, 4]);
+        ctx.setLineDash([4, 4]);
         ctx.stroke();
         ctx.restore();
       }
     }
   }
 
-  // Six symmetry shade divider lines
-  for (let s = 0; s < SHADES; s++) {
+  // 10 symmetry shade dividers
+  for (let s = 0; s < SHADES_PER_FLASK; s++) {
     const angle = s * SECTOR_ANGLE - Math.PI / 2;
     ctx.beginPath();
-    ctx.moveTo(CX + Math.cos(angle) * FLASK_RADIUS, CY + Math.sin(angle) * FLASK_RADIUS);
-    ctx.lineTo(CX + Math.cos(angle) * 300, CY + Math.sin(angle) * 300);
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = "#e8c170";
+    ctx.moveTo(cx + Math.cos(angle) * FLASK_RADIUS, cy + Math.sin(angle) * FLASK_RADIUS);
+    ctx.lineTo(cx + Math.cos(angle) * 170, cy + Math.sin(angle) * 170);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = railColor;
     ctx.stroke();
   }
-}
 
-function drawCentralAlchemyFlask() {
-  const pct = state.condensation / 100;
-  const tempRatio = state.temperature / 100;
+  // Central Alchemy Flask
+  const pct = flask.condensation / 100;
+  const tempRatio = flask.temperature / 100;
 
   ctx.beginPath();
-  ctx.arc(CX, CY, FLASK_RADIUS, 0, Math.PI * 2);
+  ctx.arc(cx, cy, FLASK_RADIUS, 0, Math.PI * 2);
   ctx.fillStyle = state.failed ? "#2b0d14" : "#140f26";
   ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = state.failed ? "#ff4d6d" : state.temperature >= 80 ? "#ff9f1c" : "#e8c170";
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = flask.temperature >= 80 ? "#ff6b6b" : railColor;
   ctx.stroke();
 
   ctx.save();
   ctx.beginPath();
-  ctx.arc(CX, CY, FLASK_RADIUS - 6, 0, Math.PI * 2);
+  ctx.arc(cx, cy, FLASK_RADIUS - 5, 0, Math.PI * 2);
   ctx.clip();
 
-  const liquidTop = CY + (FLASK_RADIUS - 10) * (1 - 2 * pct);
-  const liqGrad = ctx.createLinearGradient(CX, liquidTop, CX, CY + FLASK_RADIUS);
-  if (state.failed) {
-    liqGrad.addColorStop(0, "#ff4d6d");
-    liqGrad.addColorStop(1, "#6a040f");
-  } else if (state.solved) {
-    liqGrad.addColorStop(0, "#45d1c6");
-    liqGrad.addColorStop(1, "#ffd166");
-  } else {
-    liqGrad.addColorStop(0, tempRatio > 0.7 ? "#ff9f1c" : "#9b5de5");
-    liqGrad.addColorStop(1, tempRatio > 0.7 ? "#e63946" : "#3a86ff");
-  }
-
+  const liquidTop = cy + (FLASK_RADIUS - 8) * (1 - 2 * pct);
+  const liqGrad = ctx.createLinearGradient(cx, liquidTop, cx, cy + FLASK_RADIUS);
+  liqGrad.addColorStop(0, tempRatio > 0.7 ? "#ff9f1c" : railColor);
+  liqGrad.addColorStop(1, tempRatio > 0.7 ? "#e63946" : "#3a86ff");
   ctx.fillStyle = liqGrad;
-  ctx.fillRect(CX - FLASK_RADIUS, liquidTop, FLASK_RADIUS * 2, FLASK_RADIUS * 2);
+  ctx.fillRect(cx - FLASK_RADIUS, liquidTop, FLASK_RADIUS * 2, FLASK_RADIUS * 2);
 
-  ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
-  state.bubbles.forEach((b) => {
-    b.y -= b.speed * (1 + tempRatio * 1.8);
-    if (b.y < -FLASK_RADIUS + 12) b.y = FLASK_RADIUS - 10;
-    const by = CY + b.y;
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  flask.bubbles.forEach((b) => {
+    b.y -= b.speed * (1 + tempRatio * 1.6);
+    if (b.y < -FLASK_RADIUS + 10) b.y = FLASK_RADIUS - 8;
+    const by = cy + b.y;
     if (by > liquidTop) {
       ctx.beginPath();
-      ctx.arc(CX + b.x, by, b.r, 0, Math.PI * 2);
+      ctx.arc(cx + b.x, by, b.r, 0, Math.PI * 2);
       ctx.fill();
     }
   });
   ctx.restore();
 
-  ctx.fillStyle = "rgba(232, 193, 112, 0.9)";
-  ctx.fillRect(CX - 14, CY - FLASK_RADIUS + 4, 28, 10);
   ctx.fillStyle = "#f5efe6";
-  ctx.font = "bold 14px Segoe UI, sans-serif";
+  ctx.font = "bold 12px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(state.failed ? "OVERHEAT" : `${Math.round(state.condensation)}%`, CX, CY + 6);
+  ctx.fillText(`${Math.round(flask.condensation)}%`, cx, cy + 4);
 }
 
-// Mouse & Touch Controls
+// Mouse, Touch & Keyboard Controls
 function startPointer(clientX, clientY) {
   const { x, y } = getCanvasCoords(clientX, clientY);
   const hit = hitTest(x, y);
   if (!hit) return;
+  state.activeFlask = hit.flask;
   state.cursor.ring = hit.ring;
   state.cursor.shade = hit.shade;
-  state.drag = { active: true, ring: hit.ring, startAngle: hit.angle, moved: false };
+  state.drag = { active: true, flask: hit.flask, ring: hit.ring, startAngle: hit.angle, moved: false };
 }
 
 function movePointer(clientX, clientY) {
   const { x, y } = getCanvasCoords(clientX, clientY);
   const hit = hitTest(x, y);
   if (hit) {
+    state.activeFlask = hit.flask;
     state.cursor.ring = hit.ring;
     state.cursor.shade = hit.shade;
   }
-  if (!state.drag.active || !hit) return;
+  if (!state.drag.active || !hit || hit.flask !== state.drag.flask) return;
 
   let delta = hit.angle - state.drag.startAngle;
   if (delta > Math.PI) delta -= Math.PI * 2;
   if (delta < -Math.PI) delta += Math.PI * 2;
 
   if (Math.abs(delta) > SECTOR_ANGLE * 0.65) {
-    rotateRing(state.drag.ring, delta > 0 ? 1 : -1);
+    rotateRing(state.drag.flask, state.drag.ring, delta > 0 ? 1 : -1);
     state.drag.startAngle = hit.angle;
     state.drag.moved = true;
   }
@@ -425,7 +413,7 @@ function endPointer(clientX, clientY) {
   if (state.drag.active && !state.drag.moved) {
     const { x, y } = getCanvasCoords(clientX, clientY);
     const hit = hitTest(x, y);
-    if (hit) placeShade(hit.ring, hit.shade);
+    if (hit) placeShade(hit.flask, hit.ring, hit.shade);
   }
   state.drag.active = false;
 }
@@ -434,7 +422,7 @@ canvas.addEventListener("mousedown", (e) => {
   if (e.button === 2) {
     const { x, y } = getCanvasCoords(e.clientX, e.clientY);
     const hit = hitTest(x, y);
-    if (hit) rotateRing(hit.ring, 1);
+    if (hit) rotateRing(hit.flask, hit.ring, 1);
     return;
   }
   startPointer(e.clientX, e.clientY);
@@ -442,33 +430,17 @@ canvas.addEventListener("mousedown", (e) => {
 canvas.addEventListener("mousemove", (e) => movePointer(e.clientX, e.clientY));
 window.addEventListener("mouseup", (e) => endPointer(e.clientX, e.clientY));
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const { x, y } = getCanvasCoords(e.clientX, e.clientY);
   const hit = hitTest(x, y);
-  if (hit) rotateRing(hit.ring, e.deltaY > 0 ? 1 : -1);
+  if (hit) rotateRing(hit.flask, hit.ring, e.deltaY > 0 ? 1 : -1);
 }, { passive: false });
 
-canvas.addEventListener("touchstart", (e) => {
-  e.preventDefault();
-  const t = e.touches[0];
-  startPointer(t.clientX, t.clientY);
-}, { passive: false });
+canvas.addEventListener("touchstart", (e) => { e.preventDefault(); startPointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+canvas.addEventListener("touchmove", (e) => { e.preventDefault(); movePointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+canvas.addEventListener("touchend", (e) => { e.preventDefault(); endPointer(e.changedTouches[0].clientX, e.changedTouches[0].clientY); }, { passive: false });
 
-canvas.addEventListener("touchmove", (e) => {
-  e.preventDefault();
-  const t = e.touches[0];
-  movePointer(t.clientX, t.clientY);
-}, { passive: false });
-
-canvas.addEventListener("touchend", (e) => {
-  e.preventDefault();
-  const t = e.changedTouches[0];
-  endPointer(t.clientX, t.clientY);
-}, { passive: false });
-
-// Keyboard Controls
 window.addEventListener("keydown", (e) => {
   if (e.key >= "1" && e.key <= "6") {
     state.selectedEssence = Number(e.key) - 1;
@@ -476,6 +448,10 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   switch (e.key) {
+    case "Tab":
+      e.preventDefault();
+      state.activeFlask = (state.activeFlask + 1) % 2;
+      break;
     case "ArrowUp":
     case "w":
     case "W":
@@ -489,25 +465,25 @@ window.addEventListener("keydown", (e) => {
     case "ArrowRight":
     case "d":
     case "D":
-      state.cursor.shade = (state.cursor.shade + 1) % SHADES;
+      state.cursor.shade = (state.cursor.shade + 1) % SHADES_PER_FLASK;
       break;
     case "ArrowLeft":
     case "a":
     case "A":
-      state.cursor.shade = (state.cursor.shade + SHADES - 1) % SHADES;
+      state.cursor.shade = (state.cursor.shade + SHADES_PER_FLASK - 1) % SHADES_PER_FLASK;
       break;
     case "q":
     case "Q":
-      rotateRing(state.cursor.ring, -1);
+      rotateRing(state.activeFlask, state.cursor.ring, -1);
       break;
     case "e":
     case "E":
-      rotateRing(state.cursor.ring, 1);
+      rotateRing(state.activeFlask, state.cursor.ring, 1);
       break;
     case " ":
     case "Enter":
       e.preventDefault();
-      placeShade(state.cursor.ring, state.cursor.shade);
+      placeShade(state.activeFlask, state.cursor.ring, state.cursor.shade);
       break;
     case "r":
     case "R":
@@ -516,9 +492,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-btnHint.addEventListener("click", () => {
-  state.showHint = !state.showHint;
-});
+btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));
 btnOverlayRestart.addEventListener("click", () => initLevel(state.level));
@@ -528,20 +502,18 @@ function loop() {
   state.time += 0.016;
 
   if (!state.solved && !state.failed) {
-    // Passive cooling of flask temperature
-    state.temperature = Math.max(20, state.temperature - 0.04);
-
-    // Condensation progresses based on current Elixir Purity (symmetry)
-    if (state.elixirPurity >= 50) {
-      const rate = state.elixirPurity === 100 ? 0.45 : (state.elixirPurity / 100) * 0.12;
-      state.condensation = Math.min(100, state.condensation + rate);
-    }
+    state.flasks.forEach((flask) => {
+      flask.temperature = Math.max(20, flask.temperature - 0.04);
+      if (flask.purity >= 50) {
+        const rate = flask.purity === 100 ? 0.5 : (flask.purity / 100) * 0.14;
+        flask.condensation = Math.min(100, flask.condensation + rate);
+      }
+    });
     updateHUD();
   }
 
-  drawRoseWindowBackground();
-  drawPuzzleBoard();
-  drawCentralAlchemyFlask();
+  drawBackground();
+  state.flasks.forEach((flask, idx) => drawFlaskNetwork(flask, idx));
   requestAnimationFrame(loop);
 }
 
