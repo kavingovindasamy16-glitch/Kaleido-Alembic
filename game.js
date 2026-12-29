@@ -343,12 +343,6 @@ function toggleLockRail() {
   }
   updateHUD();
 }
-  if (state.solved || state.failed || state.time < state.coolShadeReadyAt) return;
-  const flask = state.flasks[state.activeFlask];
-  flask.temperature = Math.max(20, flask.temperature - 18);
-  state.coolShadeReadyAt = state.time + 3.0; // 3s cooldown
-  updateHUD();
-}
 
 function updateHUD() {
   const [fA, fB, fC, fD, fE] = state.flasks;
