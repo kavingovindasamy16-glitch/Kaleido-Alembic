@@ -16,6 +16,8 @@ const btnAxisCCW = document.getElementById("btn-axis-ccw");
 const btnAxisCW = document.getElementById("btn-axis-cw");
 const btnPauseAxis = document.getElementById("btn-pause-axis");
 const btnCoolShade = document.getElementById("btn-cool-shade");
+const btnSwapRail = document.getElementById("btn-swap-rail");
+const btnLockRail = document.getElementById("btn-lock-rail");
 const btnHint = document.getElementById("btn-hint");
 const btnReset = document.getElementById("btn-reset");
 const btnNext = document.getElementById("btn-next");
@@ -94,6 +96,8 @@ const state = {
   pauseAxisCharges: 3,
   axisPausedUntil: 0,
   coolShadeReadyAt: 0,
+  lockedRails: {}, // key: `${flaskIdx}-${ringIdx}` -> unlockTime
+  pendingConflict: null, // { flaskIdx, ringIdx, shadeIdx, essenceId }
   timeRemaining: 90,
   pulsePhase: 0,
   conflictWarning: null, // { flask, ring, message, until }
@@ -125,6 +129,8 @@ function initLevel(level) {
   state.pauseAxisCharges = 3;
   state.axisPausedUntil = 0;
   state.coolShadeReadyAt = 0;
+  state.lockedRails = {};
+  state.pendingConflict = null;
   state.timeRemaining = Math.max(45, 95 - (level - 1) * 10);
   state.pulsePhase = 0;
   state.showHint = false;
@@ -236,6 +242,34 @@ function applyCoolingShade() {
   updateHUD();
 }
 
+function swapRailNode() {
+  if (state.solved || state.failed) return;
+  const flask = state.flasks[state.activeFlask];
+  const s = state.cursor.shade;
+  const tmp = flask.board[0][s];
+  flask.board[0][s] = flask.board[1][s];
+  flask.board[1][s] = tmp;
+  state.moves += 1;
+  updateHUD();
+}
+
+function toggleLockRail() {
+  if (state.solved || state.failed) return;
+  const key = `${state.activeFlask}-${state.cursor.ring}`;
+  if (state.lockedRails[key] && state.time < state.lockedRails[key]) {
+    delete state.lockedRails[key];
+  } else {
+    state.lockedRails[key] = state.time + 6.0; // Lock selected rail for 6 seconds
+  }
+  updateHUD();
+}
+  if (state.solved || state.failed || state.time < state.coolShadeReadyAt) return;
+  const flask = state.flasks[state.activeFlask];
+  flask.temperature = Math.max(20, flask.temperature - 18);
+  state.coolShadeReadyAt = state.time + 3.0; // 3s cooldown
+  updateHUD();
+}
+
 function updateHUD() {
   const [fA, fB, fC, fD] = state.flasks;
   fA.purity = computeFlaskPurity(fA);
@@ -299,26 +333,34 @@ function rotateRing(flaskIdx, ringIdx, dir) {
   updateHUD();
 }
 
-function placeShade(flaskIdx, ringIdx, shadeIdx) {
+function placeShade(flaskIdx, ringIdx, shadeIdx, forceConfirm = false) {
   if (state.solved || state.failed) return;
+  const lockKey = `${flaskIdx}-${ringIdx}`;
+  if (state.lockedRails[lockKey] && state.time < state.lockedRails[lockKey]) {
+    flaskMsgEl.textContent = `Rail ${ringIdx + 1} is LOCKED! Press L to unlock.`;
+    return;
+  }
+
   const flask = state.flasks[flaskIdx];
   const newCharge = ESSENCES[state.selectedEssence].charge;
 
-  // Check rail node charge: prevent two identically charged nodes (+ or -) from sharing the same rail; Neutral (0) is always compatible
+  // Check rail node charge: display warning before confirming conflicting node placement
   const railCharge = ringIdx === 0 ? "+" : "-";
-  if (newCharge !== "0" && newCharge === railCharge && flask.board[ringIdx][shadeIdx] !== state.selectedEssence) {
+  if (!forceConfirm && newCharge !== "0" && newCharge === railCharge && flask.board[ringIdx][shadeIdx] !== state.selectedEssence) {
     state.chargeConflicts += 1;
     state.combo = 1;
+    state.pendingConflict = { flaskIdx, ringIdx, shadeIdx, essenceId: state.selectedEssence };
     state.conflictWarning = {
       flask: flaskIdx,
       ring: ringIdx,
-      message: `Charge Conflict! Rail ${ringIdx + 1} (${railCharge}) cannot hold another (${newCharge}) node.`,
-      until: state.time + 1.8
+      message: `Warning: Rail ${ringIdx + 1} (${railCharge}) conflicts with (${newCharge})! Click again or press Y to confirm.`,
+      until: state.time + 2.5
     };
     flaskMsgEl.textContent = state.conflictWarning.message;
     return;
   }
 
+  state.pendingConflict = null;
   flask.board[ringIdx][shadeIdx] = state.selectedEssence;
   state.moves += 1;
   if (state.selectedEssence === flask.targetRingColors[ringIdx]) {
@@ -327,7 +369,7 @@ function placeShade(flaskIdx, ringIdx, shadeIdx) {
   } else {
     state.combo = 1;
   }
-  flask.temperature = Math.min(100, flask.temperature + 10);
+  flask.temperature = Math.min(100, flask.temperature + (forceConfirm ? 16 : 10));
   if (flask.temperature >= 100) state.failed = true;
   updateHUD();
 }
@@ -675,6 +717,22 @@ window.addEventListener("keydown", (e) => {
     case "X":
       applyCoolingShade();
       break;
+    case "f":
+    case "F":
+      swapRailNode();
+      break;
+    case "l":
+    case "L":
+      toggleLockRail();
+      break;
+    case "y":
+    case "Y":
+      if (state.pendingConflict) {
+        const c = state.pendingConflict;
+        state.selectedEssence = c.essenceId;
+        placeShade(c.flaskIdx, c.ringIdx, c.shadeIdx, true);
+      }
+      break;
     case "ArrowUp":
     case "w":
     case "W":
@@ -719,6 +777,8 @@ btnAxisCCW.addEventListener("click", () => rotateAxis(state.activeFlask, -0.15))
 btnAxisCW.addEventListener("click", () => rotateAxis(state.activeFlask, 0.15));
 btnPauseAxis.addEventListener("click", triggerPauseAxis);
 btnCoolShade.addEventListener("click", applyCoolingShade);
+btnSwapRail.addEventListener("click", swapRailNode);
+btnLockRail.addEventListener("click", toggleLockRail);
 btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));
