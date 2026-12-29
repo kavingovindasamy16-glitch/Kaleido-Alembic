@@ -2,7 +2,9 @@ const canvas = document.getElementById("kaleido-canvas");
 const ctx = canvas.getContext("2d");
 
 const levelEl = document.getElementById("level-value");
-const symmetryEl = document.getElementById("symmetry-value");
+const purityEl = document.getElementById("purity-value");
+const condensationEl = document.getElementById("condensation-value");
+const tempEl = document.getElementById("temp-value");
 const movesEl = document.getElementById("moves-value");
 const flaskMsgEl = document.getElementById("flask-message");
 const paletteEl = document.getElementById("essence-palette");
@@ -37,6 +39,10 @@ const state = {
   lastPlaced: null, // { ring, shade, time }
   showHint: false,
   solved: false,
+  failed: false,
+  elixirPurity: 0,
+  condensation: 0,
+  temperature: 25,
   time: 0,
   bubbles: Array.from({ length: 14 }, () => ({
     x: (Math.random() - 0.5) * 34,
@@ -73,7 +79,10 @@ function initLevel(level) {
   state.level = level;
   state.moves = 0;
   state.solved = false;
-  state.showHint = false;
+  state.failed = false;
+  state.elixirPurity = 0;
+  state.condensation = 0;
+  state.temperature = 25;
   state.ringAngles = [0, 0, 0];
   state.targetRingAngles = [0, 0, 0];
   state.lastPlaced = null;
@@ -105,17 +114,26 @@ function computeSymmetry() {
 }
 
 function updateHUD() {
-  const pct = computeSymmetry();
+  const sym = computeSymmetry();
+  state.elixirPurity = sym;
   levelEl.textContent = state.level;
-  symmetryEl.textContent = `${pct}%`;
+  purityEl.textContent = `${Math.round(state.elixirPurity)}%`;
+  condensationEl.textContent = `${Math.round(state.condensation)}%`;
+  tempEl.textContent = `${Math.round(state.temperature)}%`;
+  tempEl.style.color = state.temperature >= 80 ? "#ff6b6b" : state.temperature >= 55 ? "#ffd166" : "#f5efe6";
   movesEl.textContent = state.moves;
 
-  if (pct === 100) {
+  if (state.failed) {
+    btnNext.disabled = true;
+    flaskMsgEl.textContent = "OVERHEATED! The alchemy flask shattered from excess heat. Click Reset to try again.";
+  } else if (sym === 100 && state.condensation >= 100) {
     state.solved = true;
     btnNext.disabled = false;
-    flaskMsgEl.textContent = "Transmutation complete! The central alchemy flask is glowing with 6-fold harmony.";
+    flaskMsgEl.textContent = "Transmutation complete! 100% Elixir Purity and Condensation achieved.";
+  } else if (sym === 100) {
+    flaskMsgEl.textContent = `Symmetry locked! Condensing pure elixir (${Math.round(state.condensation)}%)...`;
   } else {
-    flaskMsgEl.textContent = `Symmetry at ${pct}%. Match all 6 shades in each ring to ignite the flask.`;
+    flaskMsgEl.textContent = `Purity at ${sym}%. Harmonize all 6 shades while keeping Flask Temp below 100%.`;
   }
 }
 
@@ -133,10 +151,16 @@ function rotateRing(ringIndex, dir) {
 }
 
 function placeShade(ringIndex, shadeIndex) {
-  if (state.solved || ringIndex < 0 || ringIndex >= RINGS) return;
+  if (state.solved || state.failed || ringIndex < 0 || ringIndex >= RINGS) return;
   state.board[ringIndex][shadeIndex] = state.selectedEssence;
   state.lastPlaced = { ring: ringIndex, shade: shadeIndex, time: state.time };
   state.moves += 1;
+
+  // Placement increases flask temperature; overheat at 100% causes failure
+  state.temperature = Math.min(100, state.temperature + 9);
+  if (state.temperature >= 100) {
+    state.failed = true;
+  }
   updateHUD();
 }
 
@@ -277,14 +301,15 @@ function drawPuzzleBoard() {
 }
 
 function drawCentralAlchemyFlask() {
-  const pct = computeSymmetry() / 100;
+  const pct = state.condensation / 100;
+  const tempRatio = state.temperature / 100;
 
   ctx.beginPath();
   ctx.arc(CX, CY, FLASK_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = "#140f26";
+  ctx.fillStyle = state.failed ? "#2b0d14" : "#140f26";
   ctx.fill();
   ctx.lineWidth = 4;
-  ctx.strokeStyle = "#e8c170";
+  ctx.strokeStyle = state.failed ? "#ff4d6d" : state.temperature >= 80 ? "#ff9f1c" : "#e8c170";
   ctx.stroke();
 
   ctx.save();
@@ -294,15 +319,23 @@ function drawCentralAlchemyFlask() {
 
   const liquidTop = CY + (FLASK_RADIUS - 10) * (1 - 2 * pct);
   const liqGrad = ctx.createLinearGradient(CX, liquidTop, CX, CY + FLASK_RADIUS);
-  liqGrad.addColorStop(0, state.solved ? "#45d1c6" : "#9b5de5");
-  liqGrad.addColorStop(1, state.solved ? "#ffd166" : "#3a86ff");
+  if (state.failed) {
+    liqGrad.addColorStop(0, "#ff4d6d");
+    liqGrad.addColorStop(1, "#6a040f");
+  } else if (state.solved) {
+    liqGrad.addColorStop(0, "#45d1c6");
+    liqGrad.addColorStop(1, "#ffd166");
+  } else {
+    liqGrad.addColorStop(0, tempRatio > 0.7 ? "#ff9f1c" : "#9b5de5");
+    liqGrad.addColorStop(1, tempRatio > 0.7 ? "#e63946" : "#3a86ff");
+  }
 
   ctx.fillStyle = liqGrad;
   ctx.fillRect(CX - FLASK_RADIUS, liquidTop, FLASK_RADIUS * 2, FLASK_RADIUS * 2);
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
   state.bubbles.forEach((b) => {
-    b.y -= b.speed;
+    b.y -= b.speed * (1 + tempRatio * 1.8);
     if (b.y < -FLASK_RADIUS + 12) b.y = FLASK_RADIUS - 10;
     const by = CY + b.y;
     if (by > liquidTop) {
@@ -316,9 +349,9 @@ function drawCentralAlchemyFlask() {
   ctx.fillStyle = "rgba(232, 193, 112, 0.9)";
   ctx.fillRect(CX - 14, CY - FLASK_RADIUS + 4, 28, 10);
   ctx.fillStyle = "#f5efe6";
-  ctx.font = "bold 15px Segoe UI, sans-serif";
+  ctx.font = "bold 14px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(`${Math.round(pct * 100)}%`, CX, CY + 6);
+  ctx.fillText(state.failed ? "OVERHEAT" : `${Math.round(state.condensation)}%`, CX, CY + 6);
 }
 
 // Mouse & Touch Controls
@@ -450,6 +483,19 @@ btnNext.addEventListener("click", () => initLevel(state.level + 1));
 
 function loop() {
   state.time += 0.016;
+
+  if (!state.solved && !state.failed) {
+    // Passive cooling of flask temperature
+    state.temperature = Math.max(20, state.temperature - 0.04);
+
+    // Condensation progresses based on current Elixir Purity (symmetry)
+    if (state.elixirPurity >= 50) {
+      const rate = state.elixirPurity === 100 ? 0.45 : (state.elixirPurity / 100) * 0.12;
+      state.condensation = Math.min(100, state.condensation + rate);
+    }
+    updateHUD();
+  }
+
   drawRoseWindowBackground();
   drawPuzzleBoard();
   drawCentralAlchemyFlask();
