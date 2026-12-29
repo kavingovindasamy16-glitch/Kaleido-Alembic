@@ -13,6 +13,7 @@ const paletteEl = document.getElementById("essence-palette");
 const btnAxisCCW = document.getElementById("btn-axis-ccw");
 const btnAxisCW = document.getElementById("btn-axis-cw");
 const btnPauseAxis = document.getElementById("btn-pause-axis");
+const btnCoolShade = document.getElementById("btn-cool-shade");
 const btnHint = document.getElementById("btn-hint");
 const btnReset = document.getElementById("btn-reset");
 const btnNext = document.getElementById("btn-next");
@@ -88,6 +89,7 @@ const state = {
   chargeConflicts: 0,
   pauseAxisCharges: 3,
   axisPausedUntil: 0,
+  coolShadeReadyAt: 0,
   timeRemaining: 90,
   pulsePhase: 0,
   conflictWarning: null, // { flask, ring, message, until }
@@ -117,6 +119,7 @@ function initLevel(level) {
   state.chargeConflicts = 0;
   state.pauseAxisCharges = 3;
   state.axisPausedUntil = 0;
+  state.coolShadeReadyAt = 0;
   state.timeRemaining = Math.max(45, 95 - (level - 1) * 10);
   state.pulsePhase = 0;
   state.showHint = false;
@@ -220,6 +223,14 @@ function triggerPauseAxis() {
   updateHUD();
 }
 
+function applyCoolingShade() {
+  if (state.solved || state.failed || state.time < state.coolShadeReadyAt) return;
+  const flask = state.flasks[state.activeFlask];
+  flask.temperature = Math.max(20, flask.temperature - 18);
+  state.coolShadeReadyAt = state.time + 3.0; // 3s cooldown
+  updateHUD();
+}
+
 function updateHUD() {
   const [fA, fB, fC] = state.flasks;
   fA.purity = computeFlaskPurity(fA);
@@ -242,6 +253,9 @@ function updateHUD() {
     ? `Paused (${Math.ceil(state.axisPausedUntil - state.time)}s)`
     : `Pause Axis (${state.pauseAxisCharges})`;
   btnPauseAxis.disabled = state.pauseAxisCharges <= 0 && !isPaused;
+  const coolWait = Math.max(0, Math.ceil(state.coolShadeReadyAt - state.time));
+  btnCoolShade.textContent = coolWait > 0 ? `Cooling (${coolWait}s)` : "Cool Shade (X)";
+  btnCoolShade.disabled = coolWait > 0;
 
   const allReady = state.flasks.every((f) => f.purity === 100 && f.condensation >= 100 && isAxisAligned(f));
 
@@ -332,6 +346,21 @@ function drawBackground() {
   grad.addColorStop(1, "#0b0816");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Thermal bridge conduits for heat transfer between connected flasks
+  for (let i = 0; i < state.flasks.length - 1; i++) {
+    const f1 = state.flasks[i];
+    const f2 = state.flasks[i + 1];
+    const avgTemp = (f1.temperature + f2.temperature) / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(f1.cx + FLASK_RADIUS, f1.cy);
+    ctx.lineTo(f2.cx - FLASK_RADIUS, f2.cy);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = avgTemp >= 70 ? "rgba(255, 107, 107, 0.65)" : "rgba(69, 209, 198, 0.45)";
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Separate rail network conduits connecting each flask
   state.flasks.forEach((flask) => {
@@ -621,6 +650,10 @@ window.addEventListener("keydown", (e) => {
     case "P":
       triggerPauseAxis();
       break;
+    case "x":
+    case "X":
+      applyCoolingShade();
+      break;
     case "ArrowUp":
     case "w":
     case "W":
@@ -664,6 +697,7 @@ window.addEventListener("keydown", (e) => {
 btnAxisCCW.addEventListener("click", () => rotateAxis(state.activeFlask, -0.15));
 btnAxisCW.addEventListener("click", () => rotateAxis(state.activeFlask, 0.15));
 btnPauseAxis.addEventListener("click", triggerPauseAxis);
+btnCoolShade.addEventListener("click", applyCoolingShade);
 btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));
@@ -682,6 +716,15 @@ function loop() {
     if (state.timeRemaining <= 0) {
       state.failed = true;
       state.failReason = "timeout";
+    }
+
+    // Heat transfer between connected flasks (A <-> B <-> C)
+    for (let i = 0; i < state.flasks.length - 1; i++) {
+      const f1 = state.flasks[i];
+      const f2 = state.flasks[i + 1];
+      const transfer = (f1.temperature - f2.temperature) * 0.012;
+      f1.temperature -= transfer;
+      f2.temperature += transfer;
     }
 
     state.flasks.forEach((flask, fIdx) => {
