@@ -4,11 +4,14 @@ const ctx = canvas.getContext("2d");
 const levelEl = document.getElementById("level-value");
 const flaskAEl = document.getElementById("flask-a-value");
 const flaskBEl = document.getElementById("flask-b-value");
+const flaskCEl = document.getElementById("flask-c-value");
 const timerEl = document.getElementById("timer-value");
 const scoreEl = document.getElementById("score-value");
 const movesEl = document.getElementById("moves-value");
 const flaskMsgEl = document.getElementById("flask-message");
 const paletteEl = document.getElementById("essence-palette");
+const btnAxisCCW = document.getElementById("btn-axis-ccw");
+const btnAxisCW = document.getElementById("btn-axis-cw");
 const btnHint = document.getElementById("btn-hint");
 const btnReset = document.getElementById("btn-reset");
 const btnNext = document.getElementById("btn-next");
@@ -21,7 +24,7 @@ const resultScoreValue = document.getElementById("result-score-value");
 const btnOverlayRestart = document.getElementById("btn-overlay-restart");
 const btnOverlayNext = document.getElementById("btn-overlay-next");
 
-const SHADES_PER_FLASK = 10; // 10 symmetry shades per flask = 20 symmetry shades total
+const SHADES_PER_FLASK = 6;  // 6 symmetry shades per flask x 3 flasks = 18 symmetry shades total
 const RINGS = 2;             // Inner & outer rail rings per flask
 const SECTOR_ANGLE = (Math.PI * 2) / SHADES_PER_FLASK;
 
@@ -34,10 +37,10 @@ const ESSENCES = [
   { id: 5, name: "Citrine", color: "#ffd166", charge: "-" }
 ];
 
-const FLASK_RADIUS = 48;
+const FLASK_RADIUS = 38;
 const RING_BOUNDS = [
-  { inner: 60, outer: 112 },
-  { inner: 116, outer: 168 }
+  { inner: 48, outer: 86 },
+  { inner: 90, outer: 128 }
 ];
 
 function createFlask(name, cx, cy, railColor) {
@@ -50,6 +53,7 @@ function createFlask(name, cx, cy, railColor) {
     targetRingColors: [],
     ringAngles: [0, 0],
     targetRingAngles: [0, 0],
+    axisAngle: 0,
     purity: 0,
     condensation: 0,
     temperature: 25,
@@ -72,8 +76,9 @@ const state = {
   cursor: { ring: 0, shade: 0 },
   drag: { active: false, flask: -1, ring: -1, startAngle: 0, moved: false },
   flasks: [
-    createFlask("Solar Elixir", 235, 360, "#e8c170"),
-    createFlask("Lunar Elixir", 665, 360, "#45d1c6")
+    createFlask("Solar Elixir", 175, 370, "#e8c170"),
+    createFlask("Lunar Elixir", 450, 370, "#45d1c6"),
+    createFlask("Astral Elixir", 725, 370, "#c77dff")
   ],
   showHint: false,
   solved: false,
@@ -120,6 +125,7 @@ function initLevel(level) {
     flask.temperature = 25;
     flask.ringAngles = [0, 0];
     flask.targetRingAngles = [0, 0];
+    flask.axisAngle = ((fIdx + 1) * 0.45) * (fIdx % 2 === 0 ? 1 : -1);
 
     // Two different elixir targets for Flask A and Flask B
     flask.targetRingColors = Array.from({ length: RINGS }, (_, r) => (level + fIdx * 3 + r * 2) % ESSENCES.length);
@@ -178,36 +184,55 @@ function showResultScreen(won, levelBonus = 0) {
   }
 }
 
+function isAxisAligned(flask) {
+  let a = flask.axisAngle % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a < -Math.PI) a += Math.PI * 2;
+  return Math.abs(a) < 0.18;
+}
+
+function rotateAxis(flaskIdx, delta) {
+  if (state.solved || state.failed) return;
+  state.flasks[flaskIdx].axisAngle += delta;
+  state.moves += 1;
+  updateHUD();
+}
+
 function updateHUD() {
-  const [fA, fB] = state.flasks;
+  const [fA, fB, fC] = state.flasks;
   fA.purity = computeFlaskPurity(fA);
   fB.purity = computeFlaskPurity(fB);
+  fC.purity = computeFlaskPurity(fC);
 
   levelEl.textContent = state.level;
   flaskAEl.textContent = `${Math.round(fA.condensation)}% | ${Math.round(fA.temperature)}°`;
   flaskBEl.textContent = `${Math.round(fB.condensation)}% | ${Math.round(fB.temperature)}°`;
+  flaskCEl.textContent = `${Math.round(fC.condensation)}% | ${Math.round(fC.temperature)}°`;
   flaskAEl.style.color = fA.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   flaskBEl.style.color = fB.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
+  flaskCEl.style.color = fC.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   timerEl.textContent = `${Math.ceil(state.timeRemaining)}s`;
   timerEl.style.color = state.timeRemaining <= 15 ? "#ff6b6b" : "#f5efe6";
   scoreEl.textContent = state.score;
   movesEl.textContent = state.moves;
 
+  const allReady = state.flasks.every((f) => f.purity === 100 && f.condensation >= 100 && isAxisAligned(f));
+
   if (state.failed) {
     btnNext.disabled = true;
     flaskMsgEl.textContent = "OVERHEATED! A flask shattered from excess heat. Click Reset to retry.";
     showResultScreen(false);
-  } else if (fA.purity === 100 && fA.condensation >= 100 && fB.purity === 100 && fB.condensation >= 100 && !state.solved) {
+  } else if (allReady && !state.solved) {
     state.solved = true;
     state.unlockedLevel = Math.max(state.unlockedLevel, state.level + 1);
-    const bonus = Math.max(150, 700 - state.moves * 12);
+    const bonus = Math.max(200, 900 - state.moves * 10);
     state.score += bonus;
     scoreEl.textContent = state.score;
     btnNext.disabled = false;
-    flaskMsgEl.textContent = "Dual Transmutation complete! Both Solar & Lunar Elixirs are pure.";
+    flaskMsgEl.textContent = "Triple Transmutation complete! All 3 elixirs & axes aligned.";
     showResultScreen(true, bonus);
   } else {
-    flaskMsgEl.textContent = `Solar: ${fA.purity}% Purity · Lunar: ${fB.purity}% Purity. Harmonize all 20 shades!`;
+    flaskMsgEl.textContent = `Active: ${state.flasks[state.activeFlask].name}. Align symmetry axes (Z/C) & harmonize 18 shades!`;
   }
 }
 
@@ -424,6 +449,20 @@ function drawFlaskNetwork(flask, fIdx) {
   ctx.fill();
   ctx.restore();
 
+  // Rotating & Misaligned Symmetry Axis indicator
+  const aligned = isAxisAligned(flask);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(flask.axisAngle);
+  ctx.beginPath();
+  ctx.moveTo(0, -142);
+  ctx.lineTo(0, 142);
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = aligned ? "#45d1c6" : "#ff9f1c";
+  ctx.stroke();
+  ctx.restore();
+
   // Central Alchemy Flask
   const pct = flask.condensation / 100;
   const tempRatio = flask.temperature / 100;
@@ -540,7 +579,16 @@ window.addEventListener("keydown", (e) => {
   switch (e.key) {
     case "Tab":
       e.preventDefault();
-      state.activeFlask = (state.activeFlask + 1) % 2;
+      state.activeFlask = (state.activeFlask + 1) % state.flasks.length;
+      updateHUD();
+      break;
+    case "z":
+    case "Z":
+      rotateAxis(state.activeFlask, -0.15);
+      break;
+    case "c":
+    case "C":
+      rotateAxis(state.activeFlask, 0.15);
       break;
     case "ArrowUp":
     case "w":
@@ -582,6 +630,8 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+btnAxisCCW.addEventListener("click", () => rotateAxis(state.activeFlask, -0.15));
+btnAxisCW.addEventListener("click", () => rotateAxis(state.activeFlask, 0.15));
 btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));

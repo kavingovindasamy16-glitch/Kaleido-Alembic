@@ -11,7 +11,7 @@
     <header class="hud-bar">
       <div class="brand">
         <h1>Kaleido Alembic</h1>
-        <span class="subtitle">Phase 8 · Dual Target Challenge &amp; Star Rating</span>
+        <span class="subtitle">Phase 9 · Three Flasks &amp; Rotating Symmetry Axes</span>
       </div>
       <div class="stats">
         <div class="stat-pill">
@@ -27,6 +27,10 @@
           <span id="flask-b-value" class="value">0% | 25°</span>
         </div>
         <div class="stat-pill">
+          <span class="label">Flask C</span>
+          <span id="flask-c-value" class="value">0% | 25°</span>
+        </div>
+        <div class="stat-pill">
           <span class="label">Time</span>
           <span id="timer-value" class="value">90s</span>
         </div>
@@ -40,6 +44,8 @@
         </div>
       </div>
       <div class="actions">
+        <button id="btn-axis-ccw" class="btn btn-secondary" title="Rotate Symmetry Axis Left (Z)">⟲ Axis (Z)</button>
+        <button id="btn-axis-cw" class="btn btn-secondary" title="Rotate Symmetry Axis Right (C)">⟳ Axis (C)</button>
         <button id="btn-hint" class="btn btn-secondary" title="Highlight mismatched sectors">Hint</button>
         <button id="btn-reset" class="btn btn-secondary" title="Reset current puzzle">Reset</button>
         <button id="btn-next" class="btn btn-primary" disabled>Next Transmutation</button>
