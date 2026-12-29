@@ -33,6 +33,7 @@ const resultScoreValue = document.getElementById("result-score-value");
 const btnOverlayRestart = document.getElementById("btn-overlay-restart");
 const btnOverlayNext = document.getElementById("btn-overlay-next");
 
+const MAX_STAGES = 5;
 const SHADES_PER_FLASK = 6;  // 6 symmetry shades per flask x 3 flasks = 18 symmetry shades total
 const RINGS = 2;             // Inner & outer rail rings per flask
 const SECTOR_ANGLE = (Math.PI * 2) / SHADES_PER_FLASK;
@@ -202,14 +203,17 @@ function showResultScreen(won, levelBonus = 0) {
 
   if (won) {
     const stars = computeStars();
+    const isGrandVictory = state.level >= MAX_STAGES;
     resultCard.classList.remove("lose");
-    resultTitle.textContent = "Four-Elixir Mastery!";
+    resultTitle.textContent = isGrandVictory ? "Grand Victory: Master of Symmetry!" : "Five-Elixir Stage Complete!";
     resultStars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
     resultStars.style.display = "block";
-    resultDesc.textContent = `Level ${state.level} mastered! Level ${state.level + 1} is now unlocked! (+${levelBonus} pts)`;
+    resultDesc.textContent = isGrandVictory
+      ? `You conquered all ${MAX_STAGES} stages and earned the title "Master of Symmetry"! (+${levelBonus} pts)`
+      : `Stage ${state.level} of ${MAX_STAGES} complete! Stage ${state.level + 1} unlocked! (+${levelBonus} pts)`;
     resultScoreValue.textContent = state.score;
-    btnOverlayNext.style.display = "inline-block";
-    btnOverlayNext.textContent = `Play Level ${state.level + 1}`;
+    btnOverlayNext.style.display = isGrandVictory ? "none" : "inline-block";
+    btnOverlayNext.textContent = `Play Stage ${state.level + 1}`;
   } else {
     resultCard.classList.add("lose");
     resultTitle.textContent = state.failReason === "timeout" ? "Time's Up!" : "Flask Overheated!";
@@ -829,7 +833,7 @@ btnLockRail.addEventListener("click", toggleLockRail);
 btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));
-btnOverlayRestart.addEventListener("click", () => initLevel(state.level));
+btnOverlayRestart.addEventListener("click", () => initLevel(state.level >= MAX_STAGES && state.solved ? 1 : state.level));
 btnOverlayNext.addEventListener("click", () => initLevel(state.level + 1));
 
 function loop() {
