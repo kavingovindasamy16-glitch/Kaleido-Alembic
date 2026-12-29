@@ -556,14 +556,17 @@ function drawFlaskNetwork(flask, fIdx) {
     ctx.stroke();
   }
 
-  // Positive (+) and Negative (-) Charged Nodes on each rail
+  // Moving Positive (+) and Negative (-) Charged Nodes orbiting each dynamic rail
   RING_BOUNDS.forEach((b, rIdx) => {
     const charge = rIdx === 0 ? "+" : "-";
-    const nodeY = cy - (b.inner + b.outer) / 2;
+    const orbitAngle = state.time * (0.45 + rIdx * 0.25) * (fIdx % 2 === 0 ? 1 : -1) + fIdx;
+    const orbitR = (b.inner + b.outer) / 2;
+    const nodeX = cx + Math.cos(orbitAngle) * orbitR;
+    const nodeY = cy + Math.sin(orbitAngle) * orbitR;
     const isConflict = state.conflictWarning && state.conflictWarning.flask === fIdx && state.conflictWarning.ring === rIdx && state.time < state.conflictWarning.until;
 
     ctx.beginPath();
-    ctx.arc(cx, nodeY, 10, 0, Math.PI * 2);
+    ctx.arc(nodeX, nodeY, 9, 0, Math.PI * 2);
     ctx.fillStyle = isConflict ? "#ff4d6d" : charge === "+" ? "#e63946" : "#3a86ff";
     ctx.fill();
     ctx.lineWidth = 2;
@@ -571,9 +574,9 @@ function drawFlaskNetwork(flask, fIdx) {
     ctx.stroke();
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 13px Segoe UI, sans-serif";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(charge, cx, nodeY + 4);
+    ctx.fillText(charge, nodeX, nodeY + 4);
 
     if (isConflict) {
       ctx.save();
