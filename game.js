@@ -33,6 +33,45 @@ const resultScoreValue = document.getElementById("result-score-value");
 const btnOverlayRestart = document.getElementById("btn-overlay-restart");
 const btnOverlayNext = document.getElementById("btn-overlay-next");
 
+const SAVE_KEY = "kaleido_alembic_progress_v1";
+const audioCtx = typeof AudioContext !== "undefined" ? new AudioContext() : null;
+
+function playTone(freq, duration = 0.08, type = "sine", gainVal = 0.08) {
+  if (!audioCtx) return;
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? JSON.parse(raw) : { unlockedLevel: 1, bestScore: 0 };
+  } catch {
+    return { unlockedLevel: 1, bestScore: 0 };
+  }
+}
+
+function saveProgress() {
+  try {
+    const prev = loadProgress();
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      unlockedLevel: Math.max(prev.unlockedLevel, state.unlockedLevel),
+      bestScore: Math.max(prev.bestScore, state.score)
+    }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 const MAX_STAGES = 5;
 const SHADES_PER_FLASK = 6;  // 6 symmetry shades per flask x 3 flasks = 18 symmetry shades total
 const RINGS = 2;             // Inner & outer rail rings per flask
@@ -202,6 +241,9 @@ function showResultScreen(won, levelBonus = 0) {
   resultStats.style.color = "#b6adc9";
 
   if (won) {
+    saveProgress();
+    playTone(523.25, 0.15, "triangle", 0.12);
+    setTimeout(() => playTone(659.25, 0.2, "triangle", 0.12), 110);
     const stars = computeStars();
     const isGrandVictory = state.level >= MAX_STAGES;
     resultCard.classList.remove("lose");
@@ -215,6 +257,7 @@ function showResultScreen(won, levelBonus = 0) {
     btnOverlayNext.style.display = isGrandVictory ? "none" : "inline-block";
     btnOverlayNext.textContent = `Play Stage ${state.level + 1}`;
   } else {
+    playTone(140, 0.25, "sawtooth", 0.1);
     resultCard.classList.add("lose");
     resultTitle.textContent = state.failReason === "timeout" ? "Time's Up!" : "Flask Overheated!";
     resultStars.style.display = "none";
@@ -246,6 +289,7 @@ function rotateAxis(flaskIdx, delta) {
     if (flask.temperature >= 100) state.failed = true;
   }
   state.moves += 1;
+  playTone(340, 0.05, "sine", 0.05);
   updateHUD();
 }
 
@@ -283,6 +327,7 @@ function swapRailNode() {
   flask.board[0][s] = flask.board[1][s];
   flask.board[1][s] = tmp;
   state.moves += 1;
+  playTone(340, 0.05, "sine", 0.05);
   updateHUD();
 }
 
@@ -369,6 +414,7 @@ function rotateRing(flaskIdx, ringIdx, dir) {
   else row.push(row.shift());
   flask.targetRingAngles[ringIdx] += dir * SECTOR_ANGLE;
   state.moves += 1;
+  playTone(340, 0.05, "sine", 0.05);
   updateHUD();
 }
 
@@ -396,6 +442,7 @@ function placeShade(flaskIdx, ringIdx, shadeIdx, forceConfirm = false) {
       until: state.time + 2.5
     };
     flaskMsgEl.textContent = state.conflictWarning.message;
+    playTone(180, 0.12, "square", 0.08);
     return;
   }
 
@@ -406,8 +453,10 @@ function placeShade(flaskIdx, ringIdx, shadeIdx, forceConfirm = false) {
   if (state.selectedEssence === flask.targetRingColors[ringIdx]) {
     state.score += 25 * state.combo;
     state.combo = Math.min(5, state.combo + 1);
+    playTone(440 + state.combo * 55, 0.08, "triangle", 0.08);
   } else {
     state.combo = 1;
+    playTone(260, 0.07, "sine", 0.06);
   }
   flask.temperature = Math.min(100, flask.temperature + (forceConfirm ? 16 : 10));
   if (flask.temperature >= 100) state.failed = true;
@@ -886,6 +935,8 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
+const saved = loadProgress();
+state.unlockedLevel = saved.unlockedLevel;
 buildPaletteUI();
 initLevel(1);
 loop();
