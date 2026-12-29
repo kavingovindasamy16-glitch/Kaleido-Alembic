@@ -4,6 +4,7 @@ const ctx = canvas.getContext("2d");
 const levelEl = document.getElementById("level-value");
 const flaskAEl = document.getElementById("flask-a-value");
 const flaskBEl = document.getElementById("flask-b-value");
+const timerEl = document.getElementById("timer-value");
 const scoreEl = document.getElementById("score-value");
 const movesEl = document.getElementById("moves-value");
 const flaskMsgEl = document.getElementById("flask-message");
@@ -76,6 +77,9 @@ const state = {
   showHint: false,
   solved: false,
   failed: false,
+  failReason: "",
+  timeRemaining: 90,
+  pulsePhase: 0,
   conflictWarning: null, // { flask, ring, message, until }
   time: 0
 };
@@ -99,6 +103,9 @@ function initLevel(level) {
   state.moves = 0;
   state.solved = false;
   state.failed = false;
+  state.failReason = "";
+  state.timeRemaining = Math.max(45, 95 - (level - 1) * 10);
+  state.pulsePhase = 0;
   state.showHint = false;
   btnNext.disabled = true;
   resultOverlay.classList.add("hidden");
@@ -149,8 +156,10 @@ function showResultScreen(won, levelBonus = 0) {
     btnOverlayNext.textContent = `Play Level ${state.level + 1}`;
   } else {
     resultCard.classList.add("lose");
-    resultTitle.textContent = "Flask Overheated!";
-    resultDesc.textContent = "One of the alchemy flasks reached 100% temperature.";
+    resultTitle.textContent = state.failReason === "timeout" ? "Time's Up!" : "Flask Overheated!";
+    resultDesc.textContent = state.failReason === "timeout"
+      ? "The countdown timer expired before both elixirs condensed."
+      : "One of the alchemy flasks reached 100% temperature.";
     resultScoreValue.textContent = state.score;
     btnOverlayNext.style.display = "none";
   }
@@ -166,6 +175,8 @@ function updateHUD() {
   flaskBEl.textContent = `${Math.round(fB.condensation)}% | ${Math.round(fB.temperature)}°`;
   flaskAEl.style.color = fA.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   flaskBEl.style.color = fB.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
+  timerEl.textContent = `${Math.ceil(state.timeRemaining)}s`;
+  timerEl.style.color = state.timeRemaining <= 15 ? "#ff6b6b" : "#f5efe6";
   scoreEl.textContent = state.score;
   movesEl.textContent = state.moves;
 
@@ -380,6 +391,25 @@ function drawFlaskNetwork(flask, fIdx) {
     }
   });
 
+  // Moving Energy Pulse & Safe Timing Window on outer rail
+  const pulseAngle = state.pulsePhase + fIdx * Math.PI;
+  const safeStart = -Math.PI * 0.75;
+  const safeEnd = -Math.PI * 0.25;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 184, safeStart, safeEnd);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = "rgba(69, 209, 198, 0.75)";
+  ctx.stroke();
+
+  const px = cx + Math.cos(pulseAngle) * 184;
+  const py = cy + Math.sin(pulseAngle) * 184;
+  ctx.beginPath();
+  ctx.arc(px, py, 7, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffd166";
+  ctx.fill();
+  ctx.restore();
+
   // Central Alchemy Flask
   const pct = flask.condensation / 100;
   const tempRatio = flask.temperature / 100;
@@ -548,11 +578,24 @@ function loop() {
   state.time += 0.016;
 
   if (!state.solved && !state.failed) {
-    state.flasks.forEach((flask) => {
+    // Gradually increase difficulty: faster energy pulse & tighter timer per level
+    const pulseSpeed = 0.025 + (state.level - 1) * 0.008;
+    state.pulsePhase = (state.pulsePhase + pulseSpeed) % (Math.PI * 2);
+
+    state.timeRemaining = Math.max(0, state.timeRemaining - 0.016);
+    if (state.timeRemaining <= 0) {
+      state.failed = true;
+      state.failReason = "timeout";
+    }
+
+    state.flasks.forEach((flask, fIdx) => {
       flask.temperature = Math.max(20, flask.temperature - 0.04);
+      const normAngle = ((state.pulsePhase + fIdx * Math.PI) % (Math.PI * 2)) - Math.PI;
+      const inSafeWindow = normAngle >= -Math.PI * 0.75 && normAngle <= -Math.PI * 0.25;
+
       if (flask.purity >= 50) {
-        const rate = flask.purity === 100 ? 0.5 : (flask.purity / 100) * 0.14;
-        flask.condensation = Math.min(100, flask.condensation + rate);
+        const baseRate = flask.purity === 100 ? 0.5 : (flask.purity / 100) * 0.14;
+        flask.condensation = Math.min(100, flask.condensation + (inSafeWindow ? baseRate * 1.6 : baseRate * 0.7));
       }
     });
     updateHUD();
