@@ -27,6 +27,7 @@ const resultCard = resultOverlay.querySelector(".result-card");
 const resultTitle = document.getElementById("result-title");
 const resultStars = document.getElementById("result-stars");
 const resultDesc = document.getElementById("result-desc");
+const resultStats = document.getElementById("result-stats");
 const resultScoreValue = document.getElementById("result-score-value");
 const btnOverlayRestart = document.getElementById("btn-overlay-restart");
 const btnOverlayNext = document.getElementById("btn-overlay-next");
@@ -94,6 +95,7 @@ const state = {
   failed: false,
   failReason: "",
   chargeConflicts: 0,
+  peakTemp: 25,
   pauseAxisCharges: 3,
   coolCharges: 3,
   undoCharges: 3,
@@ -131,6 +133,7 @@ function initLevel(level) {
   state.failed = false;
   state.failReason = "";
   state.chargeConflicts = 0;
+  state.peakTemp = 25;
   state.pauseAxisCharges = 3;
   state.coolCharges = 3;
   state.undoCharges = 3;
@@ -190,13 +193,18 @@ function computeStars() {
 
 function showResultScreen(won, levelBonus = 0) {
   resultOverlay.classList.remove("hidden");
+  const resourcesLeft = state.coolCharges + state.undoCharges + state.lockCharges + state.pauseAxisCharges;
+  resultStats.innerHTML = `Moves: ${state.moves} · Conflicts: ${state.chargeConflicts} · Peak Temp: ${Math.round(state.peakTemp)}° · Resources Left: ${resourcesLeft}`;
+  resultStats.style.fontSize = "0.82rem";
+  resultStats.style.color = "#b6adc9";
+
   if (won) {
     const stars = computeStars();
     resultCard.classList.remove("lose");
-    resultTitle.textContent = "Dual Elixirs Produced!";
+    resultTitle.textContent = "Four-Elixir Mastery!";
     resultStars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
     resultStars.style.display = "block";
-    resultDesc.textContent = `Level ${state.level} complete (${state.chargeConflicts} conflicts). Level ${state.level + 1} unlocked! (+${levelBonus} pts)`;
+    resultDesc.textContent = `Level ${state.level} mastered! Level ${state.level + 1} is now unlocked! (+${levelBonus} pts)`;
     resultScoreValue.textContent = state.score;
     btnOverlayNext.style.display = "inline-block";
     btnOverlayNext.textContent = `Play Level ${state.level + 1}`;
@@ -334,13 +342,14 @@ function updateHUD() {
   } else if (allReady && !state.solved) {
     state.solved = true;
     state.unlockedLevel = Math.max(state.unlockedLevel, state.level + 1);
-    const completionScore = Math.max(250, 900 - state.moves * 10);
+    const completionScore = Math.max(300, 1000 - state.moves * 10);
     const timeBonus = Math.round(state.timeRemaining * 15);
-    const totalBonus = completionScore + timeBonus;
+    const resourceBonus = (state.coolCharges + state.undoCharges + state.lockCharges + state.pauseAxisCharges) * 40;
+    const totalBonus = completionScore + timeBonus + resourceBonus;
     state.score += totalBonus;
     scoreEl.textContent = state.score;
     btnNext.disabled = false;
-    flaskMsgEl.textContent = `Triple Transmutation complete! +${completionScore} completion + ${timeBonus} time bonus!`;
+    flaskMsgEl.textContent = `Mastery Complete! +${completionScore} base + ${timeBonus} time + ${resourceBonus} resource bonus!`;
     showResultScreen(true, totalBonus);
   } else {
     flaskMsgEl.textContent = `Active: ${state.flasks[state.activeFlask].name}. Align symmetry axes (Z/C) & harmonize 18 shades!`;
@@ -840,6 +849,7 @@ function loop() {
     }
 
     state.flasks.forEach((flask, fIdx) => {
+      state.peakTemp = Math.max(state.peakTemp, flask.temperature);
       // Automatic rotation of symmetry axes unless paused
       if (state.time >= state.axisPausedUntil) {
         const autoSpeed = (0.004 + (state.level - 1) * 0.0015) * (fIdx % 2 === 0 ? 1 : -1);
