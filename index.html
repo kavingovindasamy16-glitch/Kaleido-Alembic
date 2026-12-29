@@ -11,7 +11,7 @@
     <header class="hud-bar">
       <div class="brand">
         <h1>Kaleido Alembic</h1>
-        <span class="subtitle">Phase 3 · Condensation &amp; Flask Temperature</span>
+        <span class="subtitle">Phase 4 · Tutorial, Scoring &amp; Level Progression</span>
       </div>
       <div class="stats">
         <div class="stat-pill">
@@ -31,6 +31,10 @@
           <span id="temp-value" class="value">25%</span>
         </div>
         <div class="stat-pill">
+          <span class="label">Score</span>
+          <span id="score-value" class="value">0</span>
+        </div>
+        <div class="stat-pill">
           <span class="label">Moves</span>
           <span id="moves-value" class="value">0</span>
         </div>
@@ -43,12 +47,27 @@
     </header>
 
     <main class="stage-wrap">
-      <canvas id="kaleido-canvas" width="900" height="720"></canvas>
+      <div class="canvas-container">
+        <canvas id="kaleido-canvas" width="900" height="720"></canvas>
+        <div id="result-overlay" class="result-overlay hidden">
+          <div class="result-card">
+            <h2 id="result-title">Pure Elixir Produced!</h2>
+            <p id="result-desc">You harmonized all six symmetry shades.</p>
+            <div class="result-score">Score: <span id="result-score-value">0</span></div>
+            <div class="result-actions">
+              <button id="btn-overlay-restart" class="btn btn-secondary">Instant Restart (R)</button>
+              <button id="btn-overlay-next" class="btn btn-primary">Unlock &amp; Play Level 2</button>
+            </div>
+          </div>
+        </div>
+      </div>
       <aside class="alchemy-panel">
-        <h2>Alchemical Guide</h2>
-        <p class="guide-text">
-          Harmonize all <strong>six symmetry shades</strong> around the rose window. Click/tap to place, drag/wheel or press <strong>Q/E</strong> to rotate rings, and use <strong>Arrows + Space</strong> for keyboard play.
-        </p>
+        <h2>Beginner's Tutorial</h2>
+        <ol class="tutorial-list">
+          <li><strong>Pick an Essence</strong> (1–6) from the palette below.</li>
+          <li><strong>Click, tap, or press Space</strong> on mismatched sectors to paint them, or <strong>drag / Q &amp; E</strong> to rotate rings.</li>
+          <li><strong>Watch Flask Temp!</strong> Placing too fast overheats the flask. Reach <strong>100% Purity &amp; Condensation</strong> to unlock Level 2!</li>
+        </ol>
         <div class="palette-box">
           <h3>Active Essence</h3>
           <div id="essence-palette" class="essence-palette"></div>

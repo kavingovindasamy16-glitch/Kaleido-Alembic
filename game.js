@@ -5,12 +5,20 @@ const levelEl = document.getElementById("level-value");
 const purityEl = document.getElementById("purity-value");
 const condensationEl = document.getElementById("condensation-value");
 const tempEl = document.getElementById("temp-value");
+const scoreEl = document.getElementById("score-value");
 const movesEl = document.getElementById("moves-value");
 const flaskMsgEl = document.getElementById("flask-message");
 const paletteEl = document.getElementById("essence-palette");
 const btnHint = document.getElementById("btn-hint");
 const btnReset = document.getElementById("btn-reset");
 const btnNext = document.getElementById("btn-next");
+const resultOverlay = document.getElementById("result-overlay");
+const resultCard = resultOverlay.querySelector(".result-card");
+const resultTitle = document.getElementById("result-title");
+const resultDesc = document.getElementById("result-desc");
+const resultScoreValue = document.getElementById("result-score-value");
+const btnOverlayRestart = document.getElementById("btn-overlay-restart");
+const btnOverlayNext = document.getElementById("btn-overlay-next");
 
 const SHADES = 6; // Six symmetry shades (60 deg each)
 const RINGS = 3;  // Inner, middle, outer stained-glass rings
@@ -27,6 +35,8 @@ const ESSENCES = [
 
 const state = {
   level: 1,
+  unlockedLevel: 1,
+  score: 0,
   moves: 0,
   selectedEssence: 0,
   board: [],
@@ -87,6 +97,8 @@ function initLevel(level) {
   state.targetRingAngles = [0, 0, 0];
   state.lastPlaced = null;
   btnNext.disabled = true;
+  resultOverlay.classList.add("hidden");
+  resultCard.classList.remove("lose");
 
   state.targetRingColors = Array.from({ length: RINGS }, (_, r) => (level + r * 2) % ESSENCES.length);
 
@@ -99,6 +111,24 @@ function initLevel(level) {
   );
 
   updateHUD();
+}
+
+function showResultScreen(won, levelBonus = 0) {
+  resultOverlay.classList.remove("hidden");
+  if (won) {
+    resultCard.classList.remove("lose");
+    resultTitle.textContent = "Pure Elixir Produced!";
+    resultDesc.textContent = `Level ${state.level} harmonized in ${state.moves} moves. Level ${state.level + 1} is now unlocked! (+${levelBonus} pts)`;
+    resultScoreValue.textContent = state.score;
+    btnOverlayNext.style.display = "inline-block";
+    btnOverlayNext.textContent = `Play Level ${state.level + 1}`;
+  } else {
+    resultCard.classList.add("lose");
+    resultTitle.textContent = "Flask Overheated!";
+    resultDesc.textContent = "Too many rapid placements pushed the temperature to 100%.";
+    resultScoreValue.textContent = state.score;
+    btnOverlayNext.style.display = "none";
+  }
 }
 
 function computeSymmetry() {
@@ -121,15 +151,22 @@ function updateHUD() {
   condensationEl.textContent = `${Math.round(state.condensation)}%`;
   tempEl.textContent = `${Math.round(state.temperature)}%`;
   tempEl.style.color = state.temperature >= 80 ? "#ff6b6b" : state.temperature >= 55 ? "#ffd166" : "#f5efe6";
+  scoreEl.textContent = state.score;
   movesEl.textContent = state.moves;
 
   if (state.failed) {
     btnNext.disabled = true;
     flaskMsgEl.textContent = "OVERHEATED! The alchemy flask shattered from excess heat. Click Reset to try again.";
-  } else if (sym === 100 && state.condensation >= 100) {
+    showResultScreen(false);
+  } else if (sym === 100 && state.condensation >= 100 && !state.solved) {
     state.solved = true;
+    state.unlockedLevel = Math.max(state.unlockedLevel, state.level + 1);
+    const levelBonus = Math.max(100, 500 - state.moves * 15 + Math.round(100 - state.temperature) * 2);
+    state.score += levelBonus;
+    scoreEl.textContent = state.score;
     btnNext.disabled = false;
     flaskMsgEl.textContent = "Transmutation complete! 100% Elixir Purity and Condensation achieved.";
+    showResultScreen(true, levelBonus);
   } else if (sym === 100) {
     flaskMsgEl.textContent = `Symmetry locked! Condensing pure elixir (${Math.round(state.condensation)}%)...`;
   } else {
@@ -472,6 +509,10 @@ window.addEventListener("keydown", (e) => {
       e.preventDefault();
       placeShade(state.cursor.ring, state.cursor.shade);
       break;
+    case "r":
+    case "R":
+      initLevel(state.level);
+      break;
   }
 });
 
@@ -480,6 +521,8 @@ btnHint.addEventListener("click", () => {
 });
 btnReset.addEventListener("click", () => initLevel(state.level));
 btnNext.addEventListener("click", () => initLevel(state.level + 1));
+btnOverlayRestart.addEventListener("click", () => initLevel(state.level));
+btnOverlayNext.addEventListener("click", () => initLevel(state.level + 1));
 
 function loop() {
   state.time += 0.016;
