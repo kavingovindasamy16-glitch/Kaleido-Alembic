@@ -176,18 +176,18 @@ function initLevel(level) {
   state.failReason = "";
   state.chargeConflicts = 0;
   state.peakTemp = 25;
-  state.pauseAxisCharges = 3;
-  state.coolCharges = 3;
-  state.undoCharges = 3;
-  state.lockCharges = 3;
+  state.pauseAxisCharges = 5;
+  state.coolCharges = 5;
+  state.undoCharges = 5;
+  state.lockCharges = 5;
   state.history = [];
   state.axisPausedUntil = 0;
   state.coolShadeReadyAt = 0;
   state.lockedRails = {};
   state.pendingConflict = null;
-  state.timeRemaining = Math.max(35, 80 - (level - 1) * 10);
+  state.timeRemaining = Math.max(140, 180 - (level - 1) * 10);
   state.pulsePhase = 0;
-  state.showHint = false;
+  state.showHint = true;
   btnNext.disabled = true;
   resultOverlay.classList.add("hidden");
   resultCard.classList.remove("lose");
@@ -206,7 +206,7 @@ function initLevel(level) {
     flask.board = Array.from({ length: RINGS }, (_, r) =>
       Array.from({ length: SHADES_PER_FLASK }, (_, s) => {
         const target = flask.targetRingColors[r];
-        const scramble = (r + s + level + fIdx) % 3 === 0 || s === (level % SHADES_PER_FLASK);
+        const scramble = (r + s + level + fIdx) % 4 === 0;
         return scramble ? (target + 1 + ((r + s) % (ESSENCES.length - 1))) % ESSENCES.length : target;
       })
     );
@@ -452,7 +452,7 @@ function placeShade(flaskIdx, ringIdx, shadeIdx, forceConfirm = false) {
     state.combo = 1;
     playTone(260, 0.07, "sine", 0.06);
   }
-  flask.temperature = Math.min(100, flask.temperature + (forceConfirm ? 16 : 10));
+  flask.temperature = Math.min(100, flask.temperature + (forceConfirm ? 5 : 3));
   if (flask.temperature >= 100) state.failed = true;
   updateHUD();
 }
@@ -910,15 +910,15 @@ function loop() {
         flask.axisAngle += autoSpeed;
       }
 
-      flask.temperature = Math.max(20, flask.temperature - 0.04);
+      flask.temperature = Math.max(20, flask.temperature - 0.12);
       const normAngle = ((state.pulsePhase + fIdx * Math.PI) % (Math.PI * 2)) - Math.PI;
       const inSafeWindow = normAngle >= -Math.PI * 0.75 && normAngle <= -Math.PI * 0.25;
       const aligned = isAxisAligned(flask);
 
-      if (flask.purity >= 50) {
-        const baseRate = flask.purity === 100 ? 0.5 : (flask.purity / 100) * 0.14;
-        const axisMultiplier = aligned ? 1.8 : 0.6;
-        flask.condensation = Math.min(100, flask.condensation + baseRate * axisMultiplier * (inSafeWindow ? 1.5 : 0.8));
+      if (flask.purity >= 30) {
+        const baseRate = flask.purity === 100 ? 1.2 : (flask.purity / 100) * 0.45;
+        const axisMultiplier = aligned ? 1.8 : 1.0;
+        flask.condensation = Math.min(100, flask.condensation + baseRate * axisMultiplier * (inSafeWindow ? 1.5 : 1.0));
       }
     });
     updateHUD();
