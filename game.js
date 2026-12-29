@@ -6,6 +6,7 @@ const flaskAEl = document.getElementById("flask-a-value");
 const flaskBEl = document.getElementById("flask-b-value");
 const flaskCEl = document.getElementById("flask-c-value");
 const flaskDEl = document.getElementById("flask-d-value");
+const flaskEEl = document.getElementById("flask-e-value");
 const timerEl = document.getElementById("timer-value");
 const comboEl = document.getElementById("combo-value");
 const scoreEl = document.getElementById("score-value");
@@ -45,10 +46,10 @@ const ESSENCES = [
   { id: 5, name: "Citrine", color: "#ffd166", charge: "0" }
 ];
 
-const FLASK_RADIUS = 32;
+const FLASK_RADIUS = 28;
 const RING_BOUNDS = [
-  { inner: 40, outer: 72 },
-  { inner: 76, outer: 108 }
+  { inner: 34, outer: 62 },
+  { inner: 66, outer: 94 }
 ];
 
 function createFlask(name, cx, cy, railColor) {
@@ -85,10 +86,11 @@ const state = {
   cursor: { ring: 0, shade: 0 },
   drag: { active: false, flask: -1, ring: -1, startAngle: 0, moved: false },
   flasks: [
-    createFlask("Solar Elixir", 250, 195, "#e8c170"),
-    createFlask("Lunar Elixir", 650, 195, "#45d1c6"),
-    createFlask("Astral Elixir", 250, 525, "#c77dff"),
-    createFlask("Nebula Elixir", 650, 525, "#ff9f1c")
+    createFlask("Solar Elixir", 450, 140, "#e8c170"),
+    createFlask("Lunar Elixir", 700, 295, "#45d1c6"),
+    createFlask("Astral Elixir", 605, 560, "#c77dff"),
+    createFlask("Nebula Elixir", 295, 560, "#ff9f1c"),
+    createFlask("Aether Elixir", 200, 295, "#3a86ff")
   ],
   showHint: false,
   solved: false,
@@ -300,21 +302,20 @@ function toggleLockRail() {
 }
 
 function updateHUD() {
-  const [fA, fB, fC, fD] = state.flasks;
-  fA.purity = computeFlaskPurity(fA);
-  fB.purity = computeFlaskPurity(fB);
-  fC.purity = computeFlaskPurity(fC);
-  fD.purity = computeFlaskPurity(fD);
+  const [fA, fB, fC, fD, fE] = state.flasks;
+  state.flasks.forEach((f) => { f.purity = computeFlaskPurity(f); });
 
   levelEl.textContent = state.level;
   flaskAEl.textContent = `${Math.round(fA.condensation)}% | ${Math.round(fA.temperature)}°`;
   flaskBEl.textContent = `${Math.round(fB.condensation)}% | ${Math.round(fB.temperature)}°`;
   flaskCEl.textContent = `${Math.round(fC.condensation)}% | ${Math.round(fC.temperature)}°`;
   flaskDEl.textContent = `${Math.round(fD.condensation)}% | ${Math.round(fD.temperature)}°`;
+  flaskEEl.textContent = `${Math.round(fE.condensation)}% | ${Math.round(fE.temperature)}°`;
   flaskAEl.style.color = fA.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   flaskBEl.style.color = fB.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   flaskCEl.style.color = fC.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   flaskDEl.style.color = fD.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
+  flaskEEl.style.color = fE.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   timerEl.textContent = `${Math.ceil(state.timeRemaining)}s`;
   timerEl.style.color = state.timeRemaining <= 15 ? "#ff6b6b" : "#f5efe6";
   comboEl.textContent = `${state.combo}x`;
@@ -442,8 +443,11 @@ function drawBackground() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Shared & branching rail network conduits connecting all 4 flasks (A-B, C-D, A-C, B-D, and center hub)
-  const links = [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]];
+  // Intricate pentagram & outer pentagon stained-glass rail network connecting all 5 flasks
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 0],
+    [0, 2], [2, 4], [4, 1], [1, 3], [3, 0]
+  ];
   links.forEach(([i, j]) => {
     const f1 = state.flasks[i];
     const f2 = state.flasks[j];
@@ -482,9 +486,9 @@ function drawFlaskNetwork(flask, fIdx) {
 
   // Title & target elixir label
   ctx.fillStyle = railColor;
-  ctx.font = "bold 16px Segoe UI, sans-serif";
+  ctx.font = "bold 14px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(`${flask.name} (${flask.purity}%)`, cx, cy - 205);
+  ctx.fillText(`${flask.name} (${flask.purity}%)`, cx, cy - 110);
 
   for (let r = 0; r < RINGS; r++) {
     flask.ringAngles[r] += (flask.targetRingAngles[r] - flask.ringAngles[r]) * 0.18;
@@ -583,18 +587,18 @@ function drawFlaskNetwork(flask, fIdx) {
   });
 
   // Moving Energy Pulse & Safe Timing Window on outer rail
-  const pulseAngle = state.pulsePhase + fIdx * Math.PI;
+  const pulseAngle = state.pulsePhase + fIdx * (Math.PI * 0.4);
   const safeStart = -Math.PI * 0.75;
   const safeEnd = -Math.PI * 0.25;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(cx, cy, 184, safeStart, safeEnd);
-  ctx.lineWidth = 6;
+  ctx.arc(cx, cy, 102, safeStart, safeEnd);
+  ctx.lineWidth = 5;
   ctx.strokeStyle = "rgba(69, 209, 198, 0.75)";
   ctx.stroke();
 
-  const px = cx + Math.cos(pulseAngle) * 184;
-  const py = cy + Math.sin(pulseAngle) * 184;
+  const px = cx + Math.cos(pulseAngle) * 102;
+  const py = cy + Math.sin(pulseAngle) * 102;
   ctx.beginPath();
   ctx.arc(px, py, 7, 0, Math.PI * 2);
   ctx.fillStyle = "#ffd166";
@@ -607,10 +611,10 @@ function drawFlaskNetwork(flask, fIdx) {
   ctx.translate(cx, cy);
   ctx.rotate(flask.axisAngle);
   ctx.beginPath();
-  ctx.moveTo(0, -120);
-  ctx.lineTo(0, 120);
-  ctx.moveTo(-120, 0);
-  ctx.lineTo(120, 0);
+  ctx.moveTo(0, -104);
+  ctx.lineTo(0, 104);
+  ctx.moveTo(-104, 0);
+  ctx.lineTo(104, 0);
   ctx.lineWidth = 2.5;
   ctx.setLineDash([6, 4]);
   ctx.strokeStyle = aligned ? "#45d1c6" : "#ff9f1c";
