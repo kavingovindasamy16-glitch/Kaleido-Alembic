@@ -12,6 +12,7 @@ const btnNext = document.getElementById("btn-next");
 
 const SHADES = 6; // Six symmetry shades (60 deg each)
 const RINGS = 3;  // Inner, middle, outer stained-glass rings
+const SECTOR_ANGLE = (Math.PI * 2) / SHADES;
 
 const ESSENCES = [
   { id: 0, name: "Ruby", color: "#e63946", glow: "rgba(230, 57, 70, 0.55)" },
@@ -26,8 +27,14 @@ const state = {
   level: 1,
   moves: 0,
   selectedEssence: 0,
-  board: [],        // [ring][shade] -> essence id
-  targetRingColors: [], // [ring] -> target essence id for 6-fold symmetry
+  board: [],
+  targetRingColors: [],
+  ringAngles: [0, 0, 0],
+  targetRingAngles: [0, 0, 0],
+  cursor: { ring: 0, shade: 0 }, // Keyboard & hover placement indicator
+  drag: { active: false, ring: -1, startAngle: 0, moved: false },
+  placementPulse: 0,
+  lastPlaced: null, // { ring, shade, time }
   showHint: false,
   solved: false,
   time: 0,
@@ -53,7 +60,7 @@ function buildPaletteUI() {
   ESSENCES.forEach((ess) => {
     const btn = document.createElement("button");
     btn.className = `essence-btn${ess.id === state.selectedEssence ? " active" : ""}`;
-    btn.innerHTML = `<span class="essence-swatch" style="background:${ess.color}"></span><span>${ess.name}</span>`;
+    btn.innerHTML = `<span class="essence-swatch" style="background:${ess.color}"></span><span>${ess.name} (${ess.id + 1})</span>`;
     btn.addEventListener("click", () => {
       state.selectedEssence = ess.id;
       buildPaletteUI();
@@ -67,12 +74,13 @@ function initLevel(level) {
   state.moves = 0;
   state.solved = false;
   state.showHint = false;
+  state.ringAngles = [0, 0, 0];
+  state.targetRingAngles = [0, 0, 0];
+  state.lastPlaced = null;
   btnNext.disabled = true;
 
-  // Pick a target essence for each ring (6-fold rotational symmetry)
   state.targetRingColors = Array.from({ length: RINGS }, (_, r) => (level + r * 2) % ESSENCES.length);
 
-  // Create board with intentional asymmetries for the player to harmonize
   state.board = Array.from({ length: RINGS }, (_, r) =>
     Array.from({ length: SHADES }, (_, s) => {
       const target = state.targetRingColors[r];
@@ -111,8 +119,49 @@ function updateHUD() {
   }
 }
 
+function rotateRing(ringIndex, dir) {
+  if (state.solved || ringIndex < 0 || ringIndex >= RINGS) return;
+  const row = state.board[ringIndex];
+  if (dir > 0) {
+    row.unshift(row.pop());
+  } else {
+    row.push(row.shift());
+  }
+  state.targetRingAngles[ringIndex] += dir * SECTOR_ANGLE;
+  state.moves += 1;
+  updateHUD();
+}
+
+function placeShade(ringIndex, shadeIndex) {
+  if (state.solved || ringIndex < 0 || ringIndex >= RINGS) return;
+  state.board[ringIndex][shadeIndex] = state.selectedEssence;
+  state.lastPlaced = { ring: ringIndex, shade: shadeIndex, time: state.time };
+  state.moves += 1;
+  updateHUD();
+}
+
+function getCanvasCoords(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  return {
+    x: (clientX - rect.left) * scaleX - CX,
+    y: (clientY - rect.top) * scaleY - CY
+  };
+}
+
+function hitTest(x, y) {
+  const dist = Math.hypot(x, y);
+  const ring = RING_BOUNDS.findIndex((b) => dist >= b.inner && dist <= b.outer);
+  if (ring === -1) return null;
+
+  let angle = Math.atan2(y, x) + Math.PI / 2;
+  if (angle < 0) angle += Math.PI * 2;
+  const shade = Math.floor(angle / SECTOR_ANGLE) % SHADES;
+  return { ring, shade, angle };
+}
+
 function drawRoseWindowBackground() {
-  // Deep cathedral backdrop
   const bgGrad = ctx.createRadialGradient(CX, CY, 40, CX, CY, 420);
   bgGrad.addColorStop(0, "#241942");
   bgGrad.addColorStop(0.6, "#130d26");
@@ -120,7 +169,6 @@ function drawRoseWindowBackground() {
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Outer stained-glass rose petals (12-fold decorative tracery)
   const petalCount = 12;
   for (let i = 0; i < petalCount; i++) {
     const a0 = (i * Math.PI * 2) / petalCount - Math.PI / 2;
@@ -138,7 +186,6 @@ function drawRoseWindowBackground() {
     ctx.stroke();
   }
 
-  // Outer stone/gold frame
   ctx.beginPath();
   ctx.arc(CX, CY, 348, 0, Math.PI * 2);
   ctx.lineWidth = 6;
@@ -147,15 +194,18 @@ function drawRoseWindowBackground() {
 }
 
 function drawPuzzleBoard() {
-  const sectorAngle = (Math.PI * 2) / SHADES;
-
   for (let r = 0; r < RINGS; r++) {
+    // Smoothly ease visual ring angle toward target
+    state.ringAngles[r] += (state.targetRingAngles[r] - state.ringAngles[r]) * 0.18;
     const { inner, outer } = RING_BOUNDS[r];
+    const offset = state.ringAngles[r] - state.targetRingAngles[r];
+
     for (let s = 0; s < SHADES; s++) {
-      const a0 = s * sectorAngle - Math.PI / 2;
-      const a1 = (s + 1) * sectorAngle - Math.PI / 2;
+      const a0 = s * SECTOR_ANGLE - Math.PI / 2 + offset;
+      const a1 = (s + 1) * SECTOR_ANGLE - Math.PI / 2 + offset;
       const ess = ESSENCES[state.board[r][s]];
-      const isMismatch = state.board[r][s] !== state.targetRingColors[r];
+      const isMatch = state.board[r][s] === state.targetRingColors[r];
+      const isCursor = state.cursor.ring === r && state.cursor.shade === s;
 
       ctx.beginPath();
       ctx.arc(CX, CY, outer, a0, a1);
@@ -167,13 +217,43 @@ function drawPuzzleBoard() {
       ctx.fill();
       ctx.globalAlpha = 1;
 
-      // Lead came (stained-glass border)
       ctx.lineWidth = 3;
       ctx.strokeStyle = "#161124";
       ctx.stroke();
 
+      // Visual placement indication: subtle golden dot on matched symmetrical shades
+      if (isMatch) {
+        const midA = (a0 + a1) / 2;
+        const midR = (inner + outer) / 2;
+        ctx.beginPath();
+        ctx.arc(CX + Math.cos(midA) * midR, CY + Math.sin(midA) * midR, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+        ctx.fill();
+      }
+
+      // Visual placement indication: active cursor / hover highlight
+      if (isCursor && !state.solved) {
+        const pulse = 0.65 + 0.35 * Math.sin(state.time * 6);
+        ctx.save();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = `rgba(255, 240, 170, ${pulse})`;
+        ctx.stroke();
+
+        // Preview dot of active essence
+        const midA = (a0 + a1) / 2;
+        const midR = (inner + outer) / 2;
+        ctx.beginPath();
+        ctx.arc(CX + Math.cos(midA) * midR, CY + Math.sin(midA) * midR, 9, 0, Math.PI * 2);
+        ctx.fillStyle = ESSENCES[state.selectedEssence].color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Hint highlight for mismatched sectors
-      if (state.showHint && isMismatch) {
+      if (state.showHint && !isMatch) {
         ctx.save();
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = "#ffffff";
@@ -186,7 +266,7 @@ function drawPuzzleBoard() {
 
   // Six symmetry shade divider lines
   for (let s = 0; s < SHADES; s++) {
-    const angle = s * sectorAngle - Math.PI / 2;
+    const angle = s * SECTOR_ANGLE - Math.PI / 2;
     ctx.beginPath();
     ctx.moveTo(CX + Math.cos(angle) * FLASK_RADIUS, CY + Math.sin(angle) * FLASK_RADIUS);
     ctx.lineTo(CX + Math.cos(angle) * 300, CY + Math.sin(angle) * 300);
@@ -199,7 +279,6 @@ function drawPuzzleBoard() {
 function drawCentralAlchemyFlask() {
   const pct = computeSymmetry() / 100;
 
-  // Outer brass ring
   ctx.beginPath();
   ctx.arc(CX, CY, FLASK_RADIUS, 0, Math.PI * 2);
   ctx.fillStyle = "#140f26";
@@ -208,7 +287,6 @@ function drawCentralAlchemyFlask() {
   ctx.strokeStyle = "#e8c170";
   ctx.stroke();
 
-  // Glowing alchemy liquid inside flask
   ctx.save();
   ctx.beginPath();
   ctx.arc(CX, CY, FLASK_RADIUS - 6, 0, Math.PI * 2);
@@ -222,7 +300,6 @@ function drawCentralAlchemyFlask() {
   ctx.fillStyle = liqGrad;
   ctx.fillRect(CX - FLASK_RADIUS, liquidTop, FLASK_RADIUS * 2, FLASK_RADIUS * 2);
 
-  // Animated rising bubbles
   ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
   state.bubbles.forEach((b) => {
     b.y -= b.speed;
@@ -236,7 +313,6 @@ function drawCentralAlchemyFlask() {
   });
   ctx.restore();
 
-  // Flask neck & stopper silhouette
   ctx.fillStyle = "rgba(232, 193, 112, 0.9)";
   ctx.fillRect(CX - 14, CY - FLASK_RADIUS + 4, 28, 10);
   ctx.fillStyle = "#f5efe6";
@@ -245,28 +321,127 @@ function drawCentralAlchemyFlask() {
   ctx.fillText(`${Math.round(pct * 100)}%`, CX, CY + 6);
 }
 
-function handleCanvasClick(e) {
-  if (state.solved) return;
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const x = (e.clientX - rect.left) * scaleX - CX;
-  const y = (e.clientY - rect.top) * scaleY - CY;
-
-  const dist = Math.hypot(x, y);
-  const ringIndex = RING_BOUNDS.findIndex((b) => dist >= b.inner && dist <= b.outer);
-  if (ringIndex === -1) return;
-
-  let angle = Math.atan2(y, x) + Math.PI / 2;
-  if (angle < 0) angle += Math.PI * 2;
-  const shadeIndex = Math.floor(angle / ((Math.PI * 2) / SHADES)) % SHADES;
-
-  state.board[ringIndex][shadeIndex] = state.selectedEssence;
-  state.moves += 1;
-  updateHUD();
+// Mouse & Touch Controls
+function startPointer(clientX, clientY) {
+  const { x, y } = getCanvasCoords(clientX, clientY);
+  const hit = hitTest(x, y);
+  if (!hit) return;
+  state.cursor.ring = hit.ring;
+  state.cursor.shade = hit.shade;
+  state.drag = { active: true, ring: hit.ring, startAngle: hit.angle, moved: false };
 }
 
-canvas.addEventListener("click", handleCanvasClick);
+function movePointer(clientX, clientY) {
+  const { x, y } = getCanvasCoords(clientX, clientY);
+  const hit = hitTest(x, y);
+  if (hit) {
+    state.cursor.ring = hit.ring;
+    state.cursor.shade = hit.shade;
+  }
+  if (!state.drag.active || !hit) return;
+
+  let delta = hit.angle - state.drag.startAngle;
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+
+  if (Math.abs(delta) > SECTOR_ANGLE * 0.65) {
+    rotateRing(state.drag.ring, delta > 0 ? 1 : -1);
+    state.drag.startAngle = hit.angle;
+    state.drag.moved = true;
+  }
+}
+
+function endPointer(clientX, clientY) {
+  if (state.drag.active && !state.drag.moved) {
+    const { x, y } = getCanvasCoords(clientX, clientY);
+    const hit = hitTest(x, y);
+    if (hit) placeShade(hit.ring, hit.shade);
+  }
+  state.drag.active = false;
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button === 2) {
+    const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+    const hit = hitTest(x, y);
+    if (hit) rotateRing(hit.ring, 1);
+    return;
+  }
+  startPointer(e.clientX, e.clientY);
+});
+canvas.addEventListener("mousemove", (e) => movePointer(e.clientX, e.clientY));
+window.addEventListener("mouseup", (e) => endPointer(e.clientX, e.clientY));
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+  const hit = hitTest(x, y);
+  if (hit) rotateRing(hit.ring, e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
+
+canvas.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  startPointer(t.clientX, t.clientY);
+}, { passive: false });
+
+canvas.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  movePointer(t.clientX, t.clientY);
+}, { passive: false });
+
+canvas.addEventListener("touchend", (e) => {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  endPointer(t.clientX, t.clientY);
+}, { passive: false });
+
+// Keyboard Controls
+window.addEventListener("keydown", (e) => {
+  if (e.key >= "1" && e.key <= "6") {
+    state.selectedEssence = Number(e.key) - 1;
+    buildPaletteUI();
+    return;
+  }
+  switch (e.key) {
+    case "ArrowUp":
+    case "w":
+    case "W":
+      state.cursor.ring = (state.cursor.ring + 1) % RINGS;
+      break;
+    case "ArrowDown":
+    case "s":
+    case "S":
+      state.cursor.ring = (state.cursor.ring + RINGS - 1) % RINGS;
+      break;
+    case "ArrowRight":
+    case "d":
+    case "D":
+      state.cursor.shade = (state.cursor.shade + 1) % SHADES;
+      break;
+    case "ArrowLeft":
+    case "a":
+    case "A":
+      state.cursor.shade = (state.cursor.shade + SHADES - 1) % SHADES;
+      break;
+    case "q":
+    case "Q":
+      rotateRing(state.cursor.ring, -1);
+      break;
+    case "e":
+    case "E":
+      rotateRing(state.cursor.ring, 1);
+      break;
+    case " ":
+    case "Enter":
+      e.preventDefault();
+      placeShade(state.cursor.ring, state.cursor.shade);
+      break;
+  }
+});
+
 btnHint.addEventListener("click", () => {
   state.showHint = !state.showHint;
 });
