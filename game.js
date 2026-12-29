@@ -16,6 +16,7 @@ const btnAxisCCW = document.getElementById("btn-axis-ccw");
 const btnAxisCW = document.getElementById("btn-axis-cw");
 const btnPauseAxis = document.getElementById("btn-pause-axis");
 const btnCoolShade = document.getElementById("btn-cool-shade");
+const btnUndo = document.getElementById("btn-undo");
 const btnSwapRail = document.getElementById("btn-swap-rail");
 const btnLockRail = document.getElementById("btn-lock-rail");
 const btnHint = document.getElementById("btn-hint");
@@ -94,6 +95,10 @@ const state = {
   failReason: "",
   chargeConflicts: 0,
   pauseAxisCharges: 3,
+  coolCharges: 3,
+  undoCharges: 3,
+  lockCharges: 3,
+  history: [],
   axisPausedUntil: 0,
   coolShadeReadyAt: 0,
   lockedRails: {}, // key: `${flaskIdx}-${ringIdx}` -> unlockTime
@@ -127,11 +132,15 @@ function initLevel(level) {
   state.failReason = "";
   state.chargeConflicts = 0;
   state.pauseAxisCharges = 3;
+  state.coolCharges = 3;
+  state.undoCharges = 3;
+  state.lockCharges = 3;
+  state.history = [];
   state.axisPausedUntil = 0;
   state.coolShadeReadyAt = 0;
   state.lockedRails = {};
   state.pendingConflict = null;
-  state.timeRemaining = Math.max(45, 95 - (level - 1) * 10);
+  state.timeRemaining = Math.max(35, 80 - (level - 1) * 10);
   state.pulsePhase = 0;
   state.showHint = false;
   btnNext.disabled = true;
@@ -235,10 +244,20 @@ function triggerPauseAxis() {
 }
 
 function applyCoolingShade() {
-  if (state.solved || state.failed || state.time < state.coolShadeReadyAt) return;
+  if (state.solved || state.failed || state.coolCharges <= 0 || state.time < state.coolShadeReadyAt) return;
   const flask = state.flasks[state.activeFlask];
   flask.temperature = Math.max(20, flask.temperature - 18);
+  state.coolCharges -= 1;
   state.coolShadeReadyAt = state.time + 3.0; // 3s cooldown
+  updateHUD();
+}
+
+function undoLastMove() {
+  if (state.solved || state.failed || state.undoCharges <= 0 || state.history.length === 0) return;
+  const prev = state.history.pop();
+  state.flasks[prev.flaskIdx].board[prev.ringIdx][prev.shadeIdx] = prev.prevEssence;
+  state.undoCharges -= 1;
+  state.moves = Math.max(0, state.moves - 1);
   updateHUD();
 }
 
@@ -259,6 +278,8 @@ function toggleLockRail() {
   if (state.lockedRails[key] && state.time < state.lockedRails[key]) {
     delete state.lockedRails[key];
   } else {
+    if (state.lockCharges <= 0) return;
+    state.lockCharges -= 1;
     state.lockedRails[key] = state.time + 6.0; // Lock selected rail for 6 seconds
   }
   updateHUD();
@@ -297,8 +318,12 @@ function updateHUD() {
     : `Pause Axis (${state.pauseAxisCharges})`;
   btnPauseAxis.disabled = state.pauseAxisCharges <= 0 && !isPaused;
   const coolWait = Math.max(0, Math.ceil(state.coolShadeReadyAt - state.time));
-  btnCoolShade.textContent = coolWait > 0 ? `Cooling (${coolWait}s)` : "Cool Shade (X)";
-  btnCoolShade.disabled = coolWait > 0;
+  btnCoolShade.textContent = coolWait > 0 ? `Cooling (${coolWait}s)` : `Cool (${state.coolCharges})`;
+  btnCoolShade.disabled = state.coolCharges <= 0 || coolWait > 0;
+  btnUndo.textContent = `Undo (${state.undoCharges})`;
+  btnUndo.disabled = state.undoCharges <= 0 || state.history.length === 0;
+  btnLockRail.textContent = `Lock (${state.lockCharges})`;
+  btnLockRail.disabled = state.lockCharges <= 0;
 
   const allReady = state.flasks.every((f) => f.purity === 100 && f.condensation >= 100 && isAxisAligned(f));
 
@@ -361,6 +386,7 @@ function placeShade(flaskIdx, ringIdx, shadeIdx, forceConfirm = false) {
   }
 
   state.pendingConflict = null;
+  state.history.push({ flaskIdx, ringIdx, shadeIdx, prevEssence: flask.board[ringIdx][shadeIdx] });
   flask.board[ringIdx][shadeIdx] = state.selectedEssence;
   state.moves += 1;
   if (state.selectedEssence === flask.targetRingColors[ringIdx]) {
@@ -717,6 +743,10 @@ window.addEventListener("keydown", (e) => {
     case "X":
       applyCoolingShade();
       break;
+    case "u":
+    case "U":
+      undoLastMove();
+      break;
     case "f":
     case "F":
       swapRailNode();
@@ -777,6 +807,7 @@ btnAxisCCW.addEventListener("click", () => rotateAxis(state.activeFlask, -0.15))
 btnAxisCW.addEventListener("click", () => rotateAxis(state.activeFlask, 0.15));
 btnPauseAxis.addEventListener("click", triggerPauseAxis);
 btnCoolShade.addEventListener("click", applyCoolingShade);
+btnUndo.addEventListener("click", undoLastMove);
 btnSwapRail.addEventListener("click", swapRailNode);
 btnLockRail.addEventListener("click", toggleLockRail);
 btnHint.addEventListener("click", () => { state.showHint = !state.showHint; });
