@@ -24,12 +24,12 @@ const RINGS = 2;             // Inner & outer rail rings per flask
 const SECTOR_ANGLE = (Math.PI * 2) / SHADES_PER_FLASK;
 
 const ESSENCES = [
-  { id: 0, name: "Ruby", color: "#e63946" },
-  { id: 1, name: "Amber", color: "#f4a261" },
-  { id: 2, name: "Emerald", color: "#2a9d8f" },
-  { id: 3, name: "Sapphire", color: "#3a86ff" },
-  { id: 4, name: "Amethyst", color: "#9b5de5" },
-  { id: 5, name: "Citrine", color: "#ffd166" }
+  { id: 0, name: "Ruby", color: "#e63946", charge: "+" },
+  { id: 1, name: "Amber", color: "#f4a261", charge: "-" },
+  { id: 2, name: "Emerald", color: "#2a9d8f", charge: "+" },
+  { id: 3, name: "Sapphire", color: "#3a86ff", charge: "-" },
+  { id: 4, name: "Amethyst", color: "#9b5de5", charge: "+" },
+  { id: 5, name: "Citrine", color: "#ffd166", charge: "-" }
 ];
 
 const FLASK_RADIUS = 48;
@@ -76,6 +76,7 @@ const state = {
   showHint: false,
   solved: false,
   failed: false,
+  conflictWarning: null, // { flask, ring, message, until }
   time: 0
 };
 
@@ -84,7 +85,7 @@ function buildPaletteUI() {
   ESSENCES.forEach((ess) => {
     const btn = document.createElement("button");
     btn.className = `essence-btn${ess.id === state.selectedEssence ? " active" : ""}`;
-    btn.innerHTML = `<span class="essence-swatch" style="background:${ess.color}"></span><span>${ess.name} (${ess.id + 1})</span>`;
+    btn.innerHTML = `<span class="essence-swatch" style="background:${ess.color}"></span><span>${ess.name} (${ess.charge})</span>`;
     btn.addEventListener("click", () => {
       state.selectedEssence = ess.id;
       buildPaletteUI();
@@ -200,6 +201,21 @@ function rotateRing(flaskIdx, ringIdx, dir) {
 function placeShade(flaskIdx, ringIdx, shadeIdx) {
   if (state.solved || state.failed) return;
   const flask = state.flasks[flaskIdx];
+  const newCharge = ESSENCES[state.selectedEssence].charge;
+
+  // Check rail node charge: prevent two identically charged nodes from sharing the same rail
+  const railCharge = ringIdx === 0 ? "+" : "-";
+  if (newCharge === railCharge && flask.board[ringIdx][shadeIdx] !== state.selectedEssence) {
+    state.conflictWarning = {
+      flask: flaskIdx,
+      ring: ringIdx,
+      message: `Charge Conflict! Rail ${ringIdx + 1} (${railCharge}) cannot hold another (${newCharge}) node.`,
+      until: state.time + 1.8
+    };
+    flaskMsgEl.textContent = state.conflictWarning.message;
+    return;
+  }
+
   flask.board[ringIdx][shadeIdx] = state.selectedEssence;
   state.moves += 1;
   flask.temperature = Math.min(100, flask.temperature + 10);
@@ -333,6 +349,36 @@ function drawFlaskNetwork(flask, fIdx) {
     ctx.strokeStyle = railColor;
     ctx.stroke();
   }
+
+  // Positive (+) and Negative (-) Charged Nodes on each rail
+  RING_BOUNDS.forEach((b, rIdx) => {
+    const charge = rIdx === 0 ? "+" : "-";
+    const nodeY = cy - (b.inner + b.outer) / 2;
+    const isConflict = state.conflictWarning && state.conflictWarning.flask === fIdx && state.conflictWarning.ring === rIdx && state.time < state.conflictWarning.until;
+
+    ctx.beginPath();
+    ctx.arc(cx, nodeY, 10, 0, Math.PI * 2);
+    ctx.fillStyle = isConflict ? "#ff4d6d" : charge === "+" ? "#e63946" : "#3a86ff";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 13px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(charge, cx, nodeY + 4);
+
+    if (isConflict) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, (b.inner + b.outer) / 2, 0, Math.PI * 2);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "rgba(255, 77, 109, 0.85)";
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
 
   // Central Alchemy Flask
   const pct = flask.condensation / 100;
