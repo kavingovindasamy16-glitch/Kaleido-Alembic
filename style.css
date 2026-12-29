@@ -275,6 +275,12 @@ body {
   color: var(--accent-teal);
 }
 
+.result-stars {
+  font-size: 1.8rem;
+  letter-spacing: 0.18em;
+  color: var(--accent-gold);
+}
+
 .result-actions {
   display: flex;
   justify-content: center;

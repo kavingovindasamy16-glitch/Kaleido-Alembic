@@ -15,6 +15,7 @@ const btnNext = document.getElementById("btn-next");
 const resultOverlay = document.getElementById("result-overlay");
 const resultCard = resultOverlay.querySelector(".result-card");
 const resultTitle = document.getElementById("result-title");
+const resultStars = document.getElementById("result-stars");
 const resultDesc = document.getElementById("result-desc");
 const resultScoreValue = document.getElementById("result-score-value");
 const btnOverlayRestart = document.getElementById("btn-overlay-restart");
@@ -78,6 +79,7 @@ const state = {
   solved: false,
   failed: false,
   failReason: "",
+  chargeConflicts: 0,
   timeRemaining: 90,
   pulsePhase: 0,
   conflictWarning: null, // { flask, ring, message, until }
@@ -104,6 +106,7 @@ function initLevel(level) {
   state.solved = false;
   state.failed = false;
   state.failReason = "";
+  state.chargeConflicts = 0;
   state.timeRemaining = Math.max(45, 95 - (level - 1) * 10);
   state.pulsePhase = 0;
   state.showHint = false;
@@ -145,18 +148,28 @@ function computeFlaskPurity(flask) {
   return Math.round((matched / total) * 100);
 }
 
+function computeStars() {
+  if (state.chargeConflicts === 0 && state.timeRemaining >= 25) return 3;
+  if (state.chargeConflicts <= 2 && state.timeRemaining >= 10) return 2;
+  return 1;
+}
+
 function showResultScreen(won, levelBonus = 0) {
   resultOverlay.classList.remove("hidden");
   if (won) {
+    const stars = computeStars();
     resultCard.classList.remove("lose");
     resultTitle.textContent = "Dual Elixirs Produced!";
-    resultDesc.textContent = `Both Solar & Lunar Elixirs condensed in ${state.moves} moves! (+${levelBonus} pts)`;
+    resultStars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
+    resultStars.style.display = "block";
+    resultDesc.textContent = `Level ${state.level} complete (${state.chargeConflicts} conflicts). Level ${state.level + 1} unlocked! (+${levelBonus} pts)`;
     resultScoreValue.textContent = state.score;
     btnOverlayNext.style.display = "inline-block";
     btnOverlayNext.textContent = `Play Level ${state.level + 1}`;
   } else {
     resultCard.classList.add("lose");
     resultTitle.textContent = state.failReason === "timeout" ? "Time's Up!" : "Flask Overheated!";
+    resultStars.style.display = "none";
     resultDesc.textContent = state.failReason === "timeout"
       ? "The countdown timer expired before both elixirs condensed."
       : "One of the alchemy flasks reached 100% temperature.";
@@ -217,6 +230,7 @@ function placeShade(flaskIdx, ringIdx, shadeIdx) {
   // Check rail node charge: prevent two identically charged nodes from sharing the same rail
   const railCharge = ringIdx === 0 ? "+" : "-";
   if (newCharge === railCharge && flask.board[ringIdx][shadeIdx] !== state.selectedEssence) {
+    state.chargeConflicts += 1;
     state.conflictWarning = {
       flask: flaskIdx,
       ring: ringIdx,
