@@ -6,6 +6,7 @@ const flaskAEl = document.getElementById("flask-a-value");
 const flaskBEl = document.getElementById("flask-b-value");
 const flaskCEl = document.getElementById("flask-c-value");
 const timerEl = document.getElementById("timer-value");
+const comboEl = document.getElementById("combo-value");
 const scoreEl = document.getElementById("score-value");
 const movesEl = document.getElementById("moves-value");
 const flaskMsgEl = document.getElementById("flask-message");
@@ -72,6 +73,7 @@ const state = {
   level: 1,
   unlockedLevel: 1,
   score: 0,
+  combo: 1,
   moves: 0,
   selectedEssence: 0,
   activeFlask: 0, // 0 = Solar Flask A, 1 = Lunar Flask B
@@ -113,6 +115,7 @@ function buildPaletteUI() {
 function initLevel(level) {
   state.level = level;
   state.moves = 0;
+  state.combo = 1;
   state.solved = false;
   state.failed = false;
   state.failReason = "";
@@ -246,6 +249,7 @@ function updateHUD() {
   flaskCEl.style.color = fC.temperature >= 80 ? "#ff6b6b" : "#f5efe6";
   timerEl.textContent = `${Math.ceil(state.timeRemaining)}s`;
   timerEl.style.color = state.timeRemaining <= 15 ? "#ff6b6b" : "#f5efe6";
+  comboEl.textContent = `${state.combo}x`;
   scoreEl.textContent = state.score;
   movesEl.textContent = state.moves;
   const isPaused = state.time < state.axisPausedUntil;
@@ -266,12 +270,14 @@ function updateHUD() {
   } else if (allReady && !state.solved) {
     state.solved = true;
     state.unlockedLevel = Math.max(state.unlockedLevel, state.level + 1);
-    const bonus = Math.max(200, 900 - state.moves * 10);
-    state.score += bonus;
+    const completionScore = Math.max(250, 900 - state.moves * 10);
+    const timeBonus = Math.round(state.timeRemaining * 15);
+    const totalBonus = completionScore + timeBonus;
+    state.score += totalBonus;
     scoreEl.textContent = state.score;
     btnNext.disabled = false;
-    flaskMsgEl.textContent = "Triple Transmutation complete! All 3 elixirs & axes aligned.";
-    showResultScreen(true, bonus);
+    flaskMsgEl.textContent = `Triple Transmutation complete! +${completionScore} completion + ${timeBonus} time bonus!`;
+    showResultScreen(true, totalBonus);
   } else {
     flaskMsgEl.textContent = `Active: ${state.flasks[state.activeFlask].name}. Align symmetry axes (Z/C) & harmonize 18 shades!`;
   }
@@ -297,6 +303,7 @@ function placeShade(flaskIdx, ringIdx, shadeIdx) {
   const railCharge = ringIdx === 0 ? "+" : "-";
   if (newCharge === railCharge && flask.board[ringIdx][shadeIdx] !== state.selectedEssence) {
     state.chargeConflicts += 1;
+    state.combo = 1;
     state.conflictWarning = {
       flask: flaskIdx,
       ring: ringIdx,
@@ -309,6 +316,12 @@ function placeShade(flaskIdx, ringIdx, shadeIdx) {
 
   flask.board[ringIdx][shadeIdx] = state.selectedEssence;
   state.moves += 1;
+  if (state.selectedEssence === flask.targetRingColors[ringIdx]) {
+    state.score += 25 * state.combo;
+    state.combo = Math.min(5, state.combo + 1);
+  } else {
+    state.combo = 1;
+  }
   flask.temperature = Math.min(100, flask.temperature + 10);
   if (flask.temperature >= 100) state.failed = true;
   updateHUD();
